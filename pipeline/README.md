@@ -1,3 +1,9 @@
+## ⚠️ OWNER RULES (2 Dec 2026) — check before every render
+1. **Mr Fine intro line is MANDATORY.** The first time Mr Fine appears and pauses the scene, his FIRST spoken line must be exactly: "Hi, my name is Mr Fine... and I just paused you." (Puck voice, mouth moving, ~2 s). NOT just "Pause." Then the fact.
+2. Humans have full hair on the whole head (no bald domes with a thin band).
+3. Slower pacing: hold key shots 1.5–2.5 s, short pauses after the danger beat and punchlines.
+4. 2–3 dark-humour beats per video (Mr Fine's dry comments, ironic timer label, deadpan caption), ad-safe.
+
 # Mr Fine production pipeline (rebuilt 7 Nov 2026)
 
 Per episode folder (see ep2/):
