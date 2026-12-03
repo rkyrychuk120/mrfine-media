@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+html,body{margin:0;padding:0;background:#08070a;width:1080px;height:1920px;overflow:hidden}
+svg{display:block}
+text{font-family:Inter,sans-serif}
+</style>
+<script src="timeline.js"></script>
+</head><body>
+<svg id="v" width="1080" height="1920" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+// ---------- helpers ----------
+const OL='#3a2a24', OLF='#2a2330';
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const sm=v=>{v=clamp(v);return v*v*(3-2*v)};
+const A=(t,a,b)=>sm((t-a)/(b-a));          // eased 0..1 between a and b
+const L=(t,a,b)=>clamp((t-a)/(b-a));
+const mix=(a,b,k)=>a+(b-a)*k;
+const pop=(t,a,d=0.35)=>{const k=clamp((t-a)/d);if(k<=0)return 0;return k>=1?1:1+Math.sin(k*Math.PI)*0.25*(1-k)+ (k<1? (k-1)*0 :0) - (1-sm(k))};
+const popS=(t,a,d=0.3)=>{const k=clamp((t-a)/d);if(k<=0)return 0;return sm(k)*(1+0.18*Math.sin(k*Math.PI))};
+const n1=(t,s=1)=>Math.sin(t*1.7*s)*0.5+Math.sin(t*2.9*s+1.3)*0.3+Math.sin(t*5.3*s+0.7)*0.2;
+let T=0, FR=0, TREAL=0;
+function warpT_unused(t){const P=TL.warp;for(let i=0;i<P.length-1;i++){const [a,oa]=P[i],[b,ob]=P[i+1];if(t<=b)return oa+(t-a)*(ob-oa)/Math.max(1e-6,b-a)}return P[P.length-1][1]}
+function envOf(k){const e=TL.env[k];const i=Math.round(TREAL*30);return e[i]||0}
+function fineMouth(){return Math.max(envOf('fine'),envOf('nar'))}
+function blinkAt(t,seed){const p=(t+seed*1.37)%3.7;return p<0.12?1:0}
+function g(tr,inner,extra=''){return `<g transform="${tr}" ${extra}>${inner}</g>`}
+
+// ---------- arm ----------
+function arm(sx,sy,a1,a2,col,skin,l1=50,l2=46,w=24,hand=''){
+  const r=Math.PI/180;const ex=sx+Math.sin(a1*r)*l1, ey=sy+Math.cos(a1*r)*l1;
+  const hx=ex+Math.sin((a1+a2)*r)*l2, hy=ey+Math.cos((a1+a2)*r)*l2;
+  const p=`M${sx},${sy} L${ex},${ey} L${hx},${hy}`;
+  return {svg:`<path d="${p}" fill="none" stroke="${OL}" stroke-width="${w+8}" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="${p}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="${hx}" cy="${hy}" r="13" fill="${skin}" stroke="${OL}" stroke-width="4"/>${hand}`,hx,hy};
+}
+// ---------- characters ----------
+const KID={skin:'#E8B48A',hair:'#6B3E26',top:'#3E6FC0',pants:'#2D3550',shoe:'#F4F1EC',hairStyle:'curly',hat:'#D8433C',hatBand:'#B8302A',scarf:'#F6C945'};
+const MOM={skin:'#F0C29C',hair:'#A0452E',top:'#5DA26E',pants:'#4A3B5C',shoe:'#7A4A3A',hairStyle:'bun'};
+const FRIEND={skin:'#C98D63',hair:'#2B1D18',top:'#8E5BC2',pants:'#2D3550',shoe:'#F4F1EC',hairStyle:'long',hat:'#F6C945',hatBand:'#E0AE2A',scarf:'#4FB0A5'};
+function face(o,st){
+  const lx=o.lookX||0, ly=o.lookY||0, f=o.face||'neutral', blink=o.blink||0;
+  let s='';
+  // eyes
+  const eye=(ex,wide,wink)=>{
+    if(blink||wink) return `<path d="M${ex-11},-238 Q${ex},-232 ${ex+11},-238" fill="none" stroke="${OL}" stroke-width="4" stroke-linecap="round"/>`;
+    if(f==='happy') return `<path d="M${ex-12},-236 Q${ex},-250 ${ex+12},-236" fill="none" stroke="${OL}" stroke-width="5" stroke-linecap="round"/>`;
+    if(f==='bored') return `<circle cx="${ex}" cy="-238" r="11" fill="#fff" stroke="${OL}" stroke-width="3.5"/><circle cx="${ex+lx}" cy="${-235+ly}" r="5.5" fill="${OL}"/><path d="M${ex-13},-240 L${ex+13},-240 L${ex+13},-252 L${ex-13},-252Z" fill="${st.skin}"/><path d="M${ex-12},-240 L${ex+12},-240" stroke="${OL}" stroke-width="4" stroke-linecap="round"/>`;
+    const r=wide?15:11.5, pr=wide?4.5:6;
+    return `<circle cx="${ex}" cy="-238" r="${r}" fill="#fff" stroke="${OL}" stroke-width="3.5"/><circle cx="${ex+lx}" cy="${-238+ly}" r="${pr}" fill="${OL}"/><circle cx="${ex+lx+2}" cy="${-240+ly}" r="1.6" fill="#fff"/>`;
+  };
+  const wide=['panic','scared','shock','yell','spark'].includes(f);
+  s+=eye(-23,wide,o.winkL)+eye(23,wide,false);
+  // brows
+  const bt={neutral:[0,0],happy:[-3,0],grin:[-4,0],panic:[-10,14],scared:[-8,12],shock:[-12,4],yell:[-2,-12],sheepish:[-6,10],bored:[2,-4],spark:[-10,0],proud:[-6,-4],suspicious:[0,-10]}[f]||[0,0];
+  s+=`<path d="M-34,${-258+bt[0]} L-13,${-258+bt[0]-bt[1]*0.35}" stroke="${OL}" stroke-width="4" stroke-linecap="round"/>
+      <path d="M34,${-258+bt[0]} L13,${-258+bt[0]-bt[1]*0.35}" stroke="${OL}" stroke-width="4" stroke-linecap="round"/>`;
+  if(f==='suspicious') s=s.replace(/M34,(-?[\d.]+) L13/,'M34,-252 L13');
+  // blush
+  s+=`<ellipse cx="-40" cy="-214" rx="11" ry="6" fill="#F08A8A" opacity=".45"/><ellipse cx="40" cy="-214" rx="11" ry="6" fill="#F08A8A" opacity=".45"/>`;
+  // mouth
+  const m=o.mouth||0;
+  if(o.tape){}
+  else if(m>0.06) s+=`<ellipse cx="0" cy="-204" rx="${8+m*6}" ry="${3+m*11}" fill="#7A2E2E" stroke="${OL}" stroke-width="3.5"/>`;
+  else if(f==='grin'||f==='spark') s+=`<path d="M-17,-210 Q0,-188 17,-210 Z" fill="#7A2E2E" stroke="${OL}" stroke-width="3.5" stroke-linejoin="round"/>`;
+  else if(f==='panic'||f==='scared'||f==='shock') s+=`<ellipse cx="0" cy="-203" rx="7" ry="9" fill="#7A2E2E" stroke="${OL}" stroke-width="3.5"/>`;
+  else if(f==='sheepish') s+=`<path d="M-14,-205 Q-7,-200 0,-205 Q7,-210 14,-205" fill="none" stroke="${OL}" stroke-width="4" stroke-linecap="round"/>`;
+  else if(f==='bored'||f==='suspicious') s+=`<path d="M-11,-204 L11,-204" stroke="${OL}" stroke-width="4" stroke-linecap="round"/>`;
+  else s+=`<path d="M-13,-208 Q0,-196 13,-208" fill="none" stroke="${OL}" stroke-width="4" stroke-linecap="round"/>`;
+  if(st.hairStyle==='short') s+=`<path d="M-34,-196 Q0,-176 34,-196" stroke="#8A6A55" stroke-width="3" fill="none" opacity=".55" stroke-dasharray="3 5"/>`;
+  if(o.nose) s+=`<ellipse cx="0" cy="-221" rx="${9+(o.sniff||0)*2}" ry="${7-(o.sniff||0)*1.5}" fill="#E8656B" stroke="${OL}" stroke-width="3"/><ellipse cx="-3" cy="-224" rx="3" ry="2" fill="#fff" opacity=".6"/>`;
+  if(o.tape){ const pe=o.peel||0; s+=`<g transform="rotate(-4,0,-205)"><path d="M-30,-214 L30,-214 L30,-196 L${-30+pe*14},-196 L${-30-pe*22},${-190+pe*8} L${-30-pe*12},${-212+pe*2}Z" fill="#F2E3C2" stroke="${OL}" stroke-width="3" stroke-linejoin="round"/><path d="M18,-214 L30,-214 L30,-204Z" fill="#D9C59C" stroke="${OL}" stroke-width="2"/></g>`; }
+  if(o.drool) s+=`<path d="M8,-196 q2,${10*o.drool} 0,${18*o.drool}" stroke="#9FD6F5" stroke-width="5" stroke-linecap="round" fill="none"/>`;
+  if(o.splat) s+=`<ellipse cx="-26" cy="-226" rx="16" ry="11" fill="#F7C531" stroke="${OL}" stroke-width="3"/><ellipse cx="20" cy="-262" rx="14" ry="9" fill="#FFF8EA" stroke="${OL}" stroke-width="3"/><ellipse cx="30" cy="-212" rx="10" ry="7" fill="#FFF8EA" stroke="${OL}" stroke-width="3"/><ellipse cx="-44" cy="-256" rx="8" ry="6" fill="#F7C531" stroke="${OL}" stroke-width="3"/>`;
+  if(o.shades) s+=`<path d="M-62,-244 L62,-244" stroke="${OL}" stroke-width="4"/><rect x="-46" y="-252" width="40" height="26" rx="10" fill="#1E1A24" stroke="${OL}" stroke-width="3"/><rect x="6" y="-252" width="40" height="26" rx="10" fill="#1E1A24" stroke="${OL}" stroke-width="3"/><path d="M-38,-246 l10,0 M14,-246 l10,0" stroke="#fff" stroke-width="3" opacity=".7" stroke-linecap="round"/>`;
+  if(o.sweat) s+=`<path d="M48,-262 C53,-252 55,-246 48,-242 C41,-246 43,-252 48,-262Z" fill="#9FD6F5" stroke="${OL}" stroke-width="2.5"/>`;
+  return s;
+}
+const HAIRBACK=st=>st.hairStyle==='wavy'?`<path d="M-78,-240 C-90,-180 -80,-150 -60,-138 Q-46,-150 -40,-144 L40,-144 Q46,-150 60,-138 C80,-150 90,-180 78,-240Z" fill="${st.hair}" stroke="${OL}" stroke-width="4"/>`:`<path d="M-66,-236 C-72,-170 -60,-150 -40,-150 L40,-150 C60,-150 72,-170 66,-236Z" fill="${st.hair}" stroke="${OL}" stroke-width="4"/>`;
+function head(o,st){
+  let s='';const hs=st.hairStyle;
+  if(hs==='bun') s+=`<circle cx="0" cy="-312" r="26" fill="${st.hair}" stroke="${OL}" stroke-width="4"/>`;
+  if((hs==='bun'||hs==='long'||hs==='wavy')&&!o.skipBack) s+=HAIRBACK(st);
+  s+=`<circle cx="-64" cy="-232" r="11" fill="${st.skin}" stroke="${OL}" stroke-width="4"/><circle cx="64" cy="-232" r="11" fill="${st.skin}" stroke="${OL}" stroke-width="4"/>`;
+  s+=`<ellipse cx="0" cy="-236" rx="64" ry="62" fill="${st.skin}" stroke="${OL}" stroke-width="4.5"/>`;
+  if(hs==='curly'){let c='';for(let i=0;i<9;i++){const a=Math.PI*(1.05+i*0.11);c+=`<circle cx="${Math.cos(a)*54}" cy="${-246+Math.sin(a)*50}" r="${21+(i%2)*3}" fill="${st.hair}" stroke="${OL}" stroke-width="4"/>`}
+    s+=c+`<path d="M-58,-262 C-50,-300 50,-300 58,-262 C40,-276 10,-268 0,-262 C-14,-276 -40,-276 -58,-262Z" fill="${st.hair}"/><path d="M-12,-292 q10,-8 22,-2" stroke="#8C5A3C" stroke-width="5" fill="none" stroke-linecap="round"/>`}
+  if(o.messy) s+=`<path d="M-40,-286 l-14,-26 l22,14 l6,-30 l14,28 l14,-26 l4,30 l24,-12 l-12,26Z" fill="${st.hair}" stroke="${OL}" stroke-width="4" stroke-linejoin="round"/>`;
+  if(hs==='short') s+=`<path d="M-66,-238 C-72,-312 72,-312 66,-238 C58,-262 30,-276 0,-270 C-28,-278 -56,-264 -66,-238Z" fill="${st.hair}" stroke="${OL}" stroke-width="4"/>`;
+  if(hs==='bun'||hs==='long') s+=`<path d="M-64,-246 C-60,-300 60,-300 64,-246 C40,-268 -10,-272 -64,-246Z" fill="${st.hair}" stroke="${OL}" stroke-width="4"/>`;
+  if(hs==='full'){ // full short hair with volume + side part (covers the whole dome)
+    s+=`<path d="M-70,-226 C-82,-300 -44,-334 4,-332 C54,-334 84,-300 70,-226 C66,-248 58,-262 46,-268 C34,-258 14,-262 -4,-276 C-20,-264 -42,-264 -58,-254 C-64,-246 -68,-236 -70,-226Z" fill="${st.hair}" stroke="${OL}" stroke-width="4" stroke-linejoin="round"/>`;
+    s+=`<path d="M-30,-312 Q0,-322 30,-310 M-44,-296 Q-20,-306 6,-300" stroke="#fff" stroke-width="4" fill="none" opacity=".22" stroke-linecap="round"/><path d="M-4,-276 Q8,-300 2,-326" stroke="${OL}" stroke-width="2.5" fill="none" opacity=".45"/>`; }
+  if(hs==='wavy'){ // shoulder-length wavy hair (back part drawn by HAIRBACK behind the body)
+    s+=`<path d="M-72,-222 C-86,-304 -40,-338 6,-334 C56,-336 88,-300 72,-222 C64,-246 52,-262 30,-270 C14,-262 -18,-262 -40,-278 C-54,-262 -64,-246 -72,-222Z" fill="${st.hair}" stroke="${OL}" stroke-width="4" stroke-linejoin="round"/>`;
+    s+=`<path d="M-40,-278 Q-8,-300 30,-270" stroke="${OL}" stroke-width="2.5" fill="none" opacity=".4"/><path d="M-36,-318 Q-6,-328 26,-318" stroke="#fff" stroke-width="4" fill="none" opacity=".22" stroke-linecap="round"/>`; }
+  if(st.hat) s+=`<path d="M-64,-266 C-64,-336 64,-336 64,-266Z" fill="${st.hat}" stroke="${OL}" stroke-width="4"/><rect x="-68" y="-284" width="136" height="24" rx="11" fill="${st.hatBand}" stroke="${OL}" stroke-width="4"/><circle cx="0" cy="-334" r="15" fill="#fff" stroke="${OL}" stroke-width="4"/>`;
+  return s+face(o,st);
+}
+function person(o,st){ // standing rig, origin feet
+  const t=T, s=o.s||1, bob=Math.sin(t*2.2+(o.seed||0))*2.2;
+  const wk=o.walk!=null? o.walk:null;
+  let legs='';
+  const legX=[-18,18];
+  if(!o.noLegs) legX.forEach((lx,i)=>{const sw=wk!=null? Math.sin(wk*Math.PI*2+i*Math.PI)*16:0; const lift=wk!=null? Math.max(0,Math.sin(wk*Math.PI*2+i*Math.PI))*8:0;
+    if(st.shorts){ const mx=lx+sw*0.5, my=-36-lift*0.5;
+      legs+=`<path d="M${lx},-66 L${lx+sw},${-6-lift}" stroke="${OL}" stroke-width="30" stroke-linecap="round"/><path d="M${mx},${my} L${lx+sw},${-6-lift}" stroke="${st.skin}" stroke-width="22" stroke-linecap="round"/><path d="M${lx},-66 L${mx},${my}" stroke="${st.pants}" stroke-width="28" stroke-linecap="round"/><path d="M${lx-15},${my} L${lx+15},${my}" stroke="${OL}" stroke-width="3" opacity=".5"/><ellipse cx="${lx+sw+4}" cy="${-4-lift}" rx="17" ry="8" fill="${st.shoe}" stroke="${OL}" stroke-width="4"/>`; }
+    else legs+=`<path d="M${lx},-66 L${lx+sw},${-6-lift}" stroke="${OL}" stroke-width="32" stroke-linecap="round"/><path d="M${lx},-66 L${lx+sw},${-6-lift}" stroke="${st.pants}" stroke-width="24" stroke-linecap="round"/><ellipse cx="${lx+sw+4}" cy="${-4-lift}" rx="19" ry="10" fill="${st.shoe}" stroke="${OL}" stroke-width="4"/>`});
+  if(o.legsSvg) legs=o.legsSvg;
+  const lean=o.lean||0, slump=o.slump||0, sh=o.shake?Math.sin(t*40)*3*o.shake:0;
+  const aL=o.armL||[12,10], aR=o.armR||[-12,-10];
+  const AL1=o.al1||50, AL2=o.al2||46;
+  const rA=arm(-44,-158+slump*6,aL[0],aL[1],st.top,st.skin,AL1,AL2,24,o.handL||'');
+  const rB=arm(44,-158+slump*6,aR[0],aR[1],st.top,st.skin,AL1,AL2,24,'');
+  let body=`<rect x="-48" y="${-176+slump*5}" width="96" height="116" rx="30" fill="${st.top}" stroke="${OL}" stroke-width="4.5"/>
+    <path d="M-16,${-174+slump*5} L0,${-156+slump*5} L16,${-174+slump*5}" fill="none" stroke="${OL}" stroke-width="3.5" stroke-linejoin="round"/>`;
+  if(st.scarf) body+=`<path d="M-42,${-170+slump*5} Q0,${-150+slump*5} 42,${-170+slump*5}" stroke="${OL}" stroke-width="24" fill="none" stroke-linecap="round"/><path d="M-42,${-170+slump*5} Q0,${-150+slump*5} 42,${-170+slump*5}" stroke="${st.scarf}" stroke-width="16" fill="none" stroke-linecap="round"/><rect x="14" y="${-160+slump*5}" width="16" height="44" rx="5" fill="${st.scarf}" stroke="${OL}" stroke-width="3.5"/>`;
+  if(st.apron) body+=`<path d="M-34,${-150+slump*5} L34,${-150+slump*5} L40,${-50} Q0,${-40} -40,${-50}Z" fill="${st.apron}" stroke="${OL}" stroke-width="3.5" stroke-linejoin="round"/><path d="M-34,${-150+slump*5} Q-46,${-180+slump*5} -20,${-174+slump*5} M34,${-150+slump*5} Q46,${-180+slump*5} 20,${-174+slump*5}" stroke="${OL}" stroke-width="3" fill="none"/><rect x="-18" y="-112" width="36" height="22" rx="5" fill="none" stroke="${OL}" stroke-width="3" opacity=".6"/>`;
+  if(st.pj) body+=`<path d="M-26,${-170+slump*5} L-26,-64 M0,${-152+slump*5} L0,-62 M26,${-170+slump*5} L26,-64" stroke="${st.pj}" stroke-width="7" opacity=".7"/><circle cx="0" cy="${-130+slump*5}" r="4" fill="#fff" opacity=".8"/><circle cx="0" cy="${-100+slump*5}" r="4" fill="#fff" opacity=".8"/>`;
+  if(st===MOM) body+=`<path d="M0,-156 L0,-62" stroke="${OL}" stroke-width="3" opacity=".5"/>`;
+  const behind=o.armLBehind?rA.svg:'';
+  const front=(o.armLBehind?'':rA.svg)+rB.svg;
+  const hold=o.holdR?o.holdR(rB.hx,rB.hy):'';
+  const holdL=o.holdL?o.holdL(rA.hx,rA.hy):'';
+  const long=st.hairStyle==='bun'||st.hairStyle==='long'||st.hairStyle==='wavy';
+  const hb=long?g(`translate(0,${slump*8}) rotate(${(o.tilt||0)})`,HAIRBACK(st)):'';
+  const hd=g(`translate(0,${slump*8}) rotate(${(o.tilt||0)})`,head(Object.assign({},o,{skipBack:long}),st));
+  const inner=hb+behind+legs+body+hd+(o.mid||'')+front+hold+holdL;
+  return g(`translate(${o.x+sh},${o.y}) scale(${(o.flip?-1:1)*s},${s}) rotate(${lean}) translate(0,${bob})`,inner);
+}
+function mrFine(o){ // traced from Episode 1 end card (coords: feet at 215,692)
+  const t=T, S=(o.s||0.9)*0.34, bob=0;
+  const m=o.mouth||0, emo=o.emo||'neutral';
+  const OL='#141218', BONE='#F3EBDC', HOOD='#3B3448', HEM='#28232F', PINK='#E48AA5', PINKD='#C96E8C';
+  const W=14;
+  const aL=o.armL||[-11,0], aR=o.armR||[11,0];
+  const armF=(sx,a)=>{const r=Math.PI/180;const sy=420;const ex=sx+Math.sin(a[0]*r)*74,ey=sy+Math.cos(a[0]*r)*74,hx=ex+Math.sin((a[0]+a[1])*r)*84,hy=ey+Math.cos((a[0]+a[1])*r)*84;const p=`M${sx},${sy} L${ex},${ey} L${hx},${hy}`;
+    return {s:`<path d="${p}" fill="none" stroke="${OL}" stroke-width="${52+W*2}" stroke-linecap="round" stroke-linejoin="round"/><path d="${p}" fill="none" stroke="${HOOD}" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>`,hx,hy}};
+  const L_=armF(108,aL), R_=armF(330,aR);
+  const hand=(h,kind,side)=>{
+    if(kind==='thumb') return `<g transform="translate(${h.hx},${h.hy}) scale(${side},1)"><rect x="-30" y="-24" width="60" height="54" rx="22" fill="${BONE}" stroke="${OL}" stroke-width="${W}"/><rect x="-24" y="-72" width="26" height="56" rx="13" fill="${BONE}" stroke="${OL}" stroke-width="${W}"/></g>`;
+    if(kind==='point') return `<g transform="translate(${h.hx},${h.hy})"><rect x="-11" y="-74" width="22" height="52" rx="11" fill="${BONE}" stroke="${OL}" stroke-width="${W}"/><circle r="33" fill="${BONE}" stroke="${OL}" stroke-width="${W}"/></g>`;
+    if(kind==='remote') return `<g transform="translate(${h.hx},${h.hy}) rotate(${o.remoteAng==null?70:o.remoteAng})"><rect x="-24" y="-100" width="48" height="104" rx="12" fill="#2A2730" stroke="${OL}" stroke-width="7"/><circle cx="0" cy="-78" r="11" fill="${o.press?'#ff7b7b':'#E2463A'}"/><rect x="-13" y="-56" width="26" height="7" fill="#8a8590"/><rect x="-13" y="-42" width="26" height="7" fill="#8a8590"/><circle r="33" fill="${BONE}" stroke="${OL}" stroke-width="${W}"/></g>`;
+    return `<circle cx="${h.hx}" cy="${h.hy}" r="33" fill="${BONE}" stroke="${OL}" stroke-width="${W}"/>`;
+  };
+  let sv='';
+  [[165,150],[260,275]].forEach(([lx,fx],i)=>{const sw=o.walk!=null?Math.sin(o.walk*Math.PI*2+i*Math.PI)*20:0;
+    sv+=`<rect x="${lx-15+sw*0.4}" y="585" width="30" height="62" fill="${BONE}" stroke="${OL}" stroke-width="${W}"/><ellipse cx="${fx+sw}" cy="660" rx="52" ry="30" fill="${BONE}" stroke="${OL}" stroke-width="${W}"/>`});
+  sv+=`<path d="M106,540 L334,540 L336,584 Q336,598 322,598 L120,598 Q104,598 104,584 Z" fill="${PINK}" stroke="${OL}" stroke-width="${W}" stroke-linejoin="round"/><rect x="124" y="566" width="80" height="10" rx="4" fill="${PINKD}"/><rect x="236" y="566" width="80" height="10" rx="4" fill="${PINKD}"/><path d="M220,544 L220,596" stroke="${OL}" stroke-width="8"/>`;
+  sv+=L_.s;
+  sv+=`<path d="M134,388 Q104,392 100,440 L94,518 Q92,548 118,548 L326,548 Q350,548 348,518 L342,440 Q338,392 310,388 Z" fill="url(#mfhood)" stroke="${OL}" stroke-width="${W}" stroke-linejoin="round"/>`;
+  sv+=`<path d="M96,512 L346,512 L348,524 Q350,544 326,544 L118,544 Q94,544 94,524 Z" fill="${HEM}"/>`;
+  sv+=`<rect x="183" y="400" width="12" height="20" rx="4" fill="#E8E3EA"/><rect x="243" y="400" width="12" height="20" rx="4" fill="#E8E3EA"/>`;
+  sv+=`<g transform="translate(220,470) scale(.7)"><path d="M-62,10 C-78,6 -76,-24 -56,-28 C-58,-50 -28,-56 -16,-42 C-6,-58 22,-56 26,-38 C48,-46 62,-22 50,-8 C68,4 58,34 36,30 C30,48 2,48 -4,34 C-18,48 -48,42 -46,24 C-62,26 -70,16 -62,10Z" fill="#EE93AE" stroke="#C76487" stroke-width="5"/><path d="M0,-40 C-8,-14 8,6 0,38 M-40,-10 C-26,-6 -24,8 -34,14 M38,-14 C24,-8 24,6 36,12" stroke="#C76487" stroke-width="5" fill="none" stroke-linecap="round"/><ellipse cx="-28" cy="-26" rx="8" ry="5" fill="#fff" opacity=".7"/></g>`;
+  sv+=R_.s+hand(L_,o.handL,-1)+hand(R_,o.handR,1);
+  // head: round cranium + short narrow jaw
+  let h=`<path d="M106.0,70.0 C96.0,76.3 82.3,86.7 74.0,94.0 C65.7,101.3 61.0,107.7 56.0,114.0 C51.0,120.3 48.3,123.7 44.0,132.0 C39.7,140.3 33.0,155.3 30.0,164.0 C27.0,172.7 26.7,172.3 26.0,184.0 C25.3,195.7 24.7,220.7 26.0,234.0 C27.3,247.3 30.7,255.0 34.0,264.0 C37.3,273.0 41.3,280.8 46.0,288.0 C50.7,295.2 55.0,300.7 62.2,307.2 C69.3,313.7 80.1,321.0 89.0,327.0 C97.9,333.0 109.9,339.3 115.6,343.2 C121.3,347.1 121.6,344.7 123.2,350.4 C124.8,356.1 123.8,371.4 125.1,377.4 C126.4,383.4 127.3,383.1 130.8,386.4 C134.3,389.7 141.9,395.1 146.0,397.2 C150.1,399.3 132.7,398.7 155.5,399.0 C178.3,399.3 258.7,399.9 282.8,399.0 C306.9,398.1 294.8,396.9 299.9,393.6 C305.0,390.3 310.3,383.7 313.2,379.2 C316.1,374.7 316.4,371.7 317.0,366.6 C317.6,361.5 311.9,354.9 317.0,348.6 C322.1,342.3 337.2,336.0 347.4,328.8 C357.6,321.6 370.7,312.5 378.4,305.4 C386.2,298.3 389.1,294.6 394.0,286.0 C398.9,277.4 405.0,262.3 408.0,254.0 C411.0,245.7 411.3,241.7 412.0,236.0 C412.7,230.3 411.7,223.0 412.0,220.0 C412.3,217.0 414.0,224.3 414.0,218.0 C414.0,211.7 413.7,193.0 412.0,182.0 C410.3,171.0 407.3,161.0 404.0,152.0 C400.7,143.0 397.0,136.0 392.0,128.0 C387.0,120.0 382.3,112.7 374.0,104.0 C365.7,95.3 352.0,83.3 342.0,76.0 C332.0,68.7 325.7,65.0 314.0,60.0 C302.3,55.0 282.3,48.7 272.0,46.0 C261.7,43.3 255.7,44.7 252.0,44.0 C248.3,43.3 260.7,42.3 250.0,42.0 C239.3,41.7 203.3,41.0 188.0,42.0 C172.7,43.0 167.0,45.7 158.0,48.0 C149.0,50.3 142.7,52.3 134.0,56.0 C125.3,59.7 116.0,63.7 106.0,70.0Z" fill="${BONE}" stroke="${OL}" stroke-width="${W}" stroke-linejoin="round"/>`;
+  h+=`<path d="M282,60 L270,94 L294,112" fill="none" stroke="${OL}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const blink=blinkAt(t,7)||o.blink;
+  const eye=(cx,isR)=>{
+    const wink=isR&&o.wink;
+    if(blink||wink||emo==='happy') return `<path d="M${cx-30},${222} Q${cx},${190} ${cx+30},${222}" fill="none" stroke="${OL}" stroke-width="12" stroke-linecap="round"/>`;
+    const r=emo==='shock'?52:46;
+    return `<circle cx="${cx}" cy="212" r="${r}" fill="#1E1A24"/><circle cx="${cx+6}" cy="${200}" r="${emo==='shock'?16:21}" fill="#fff"/>`;
+  };
+  h+=eye(142,false)+eye(300,true);
+  const brow=(x1,y1,x2,y2)=>`<path d="M${x1},${y1} L${x2},${y2}" stroke="${OL}" stroke-width="11" stroke-linecap="round"/>`;
+  if(emo==='worried'||emo==='sad') h+=brow(102,162,170,146)+brow(274,146,342,162);
+  else if(emo==='serious') h+=brow(104,144,172,158)+brow(272,158,340,144);
+  else if(emo==='curious') h+=`<path d="M266,144 Q302,120 340,140" fill="none" stroke="${OL}" stroke-width="11" stroke-linecap="round"/>`;
+  if(o.sweat||emo==='worried') h+=`<path d="M392,104 C404,126 410,138 400,150 C390,160 372,154 374,138 C376,126 386,116 392,104Z" fill="#8CC8EE" stroke="${OL}" stroke-width="7"/>`;
+  h+=`<path d="M207,282 L233,282 L220,304 Z" fill="${OL}"/>`;
+  h+=`<circle cx="95" cy="280" r="36" fill="#D6CBC0" opacity=".55"/><ellipse cx="100" cy="286" rx="28" ry="10" fill="#EC9DAA" opacity=".85"/><circle cx="350" cy="280" r="36" fill="#D6CBC0" opacity=".55"/><ellipse cx="345" cy="286" rx="28" ry="10" fill="#EC9DAA" opacity=".85"/>`;
+  // mouth: Ep1 style
+  if(m>0.07) h+=`<ellipse cx="222" cy="347" rx="${24+m*6}" ry="${5+m*16}" fill="#1E1A24"/>`;
+  else if(emo==='shock') h+=`<ellipse cx="222" cy="347" rx="17" ry="21" fill="#1E1A24"/>`;
+  else if(emo==='worried'||emo==='sad') h+=`<path d="M190,355 Q222,339 254,355" fill="none" stroke="${OL}" stroke-width="10" stroke-linecap="round"/>`;
+  else if(emo==='serious') h+=`<path d="M194,347 L250,347" stroke="${OL}" stroke-width="10" stroke-linecap="round"/>`;
+  else if(emo==='happy'||o.smile) h+=`<path d="M181,336 Q222,363 263,336" fill="none" stroke="${OL}" stroke-width="10" stroke-linecap="round"/>`;
+  else h+=`<path d="M196,347 Q222,339 248,347 Q222,355 196,347 Z" fill="#1E1A24" stroke="#1E1A24" stroke-width="6" stroke-linejoin="round"/>`;
+  const tilt=(o.tilt||0)+(o.shakeHead?Math.sin(t*14)*6:0)+(o.nod?Math.sin(t*10)*3:0);
+  sv+=g(`translate(0,5) rotate(${tilt},220,400)`,h);
+  return g(`translate(${o.x},${o.y+bob*S}) scale(${(o.flip?-1:1)*S},${S}) translate(-215,-692)`,sv);
+}
+// ---------- overlays ----------
+function badge(x,y,txt,o={}){ const fs=o.fs||30, padX=18, w=txt.length*fs*0.62+padX*2, h=fs+22, sc=o.sc==null?1:o.sc;
+  if(sc<=0.01)return '';
+  const bg=o.bg||'#F6C945', fg=o.fg||'#2a2018';
+  return `<g transform="translate(${x},${y}) scale(${sc}) rotate(${o.rot||0})"><rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="${h/2.6}" fill="${bg}" stroke="${o.stroke||'#2a2018'}" stroke-width="4"/><text x="0" y="${fs*0.36}" text-anchor="middle" font-size="${fs}" font-weight="800" fill="${fg}">${txt}</text></g>`;}
+function stampX(x,y,r,sc){ if(sc<=0)return '';return `<g transform="translate(${x},${y}) scale(${sc})"><path d="M${-r},${-r} L${r},${r} M${r},${-r} L${-r},${r}" stroke="#E5383B" stroke-width="12" stroke-linecap="round"/></g>`}
+function bubble(x,y,w,h,inner,sc){ if(sc<=0)return ''; return `<g transform="translate(${x},${y}) scale(${sc})"><circle cx="${-w/2+20}" cy="${h/2+30}" r="10" fill="#fff" stroke="${OL}" stroke-width="3"/><circle cx="${-w/2+4}" cy="${h/2+52}" r="6" fill="#fff" stroke="${OL}" stroke-width="3"/><rect x="${-w/2}" y="${-h/2}" width="${w}" height="${h}" rx="${h/2}" fill="#fff" stroke="${OL}" stroke-width="4"/>${inner}</g>`}
+// ---------- captions ----------
+const CAPC={nar:{cur:'#FFFFFF',past:'#FFFFFF',fut:'#FFFFFF'},fine:{cur:'#FFFFFF',past:'#FFFFFF',fut:'#FFFFFF'},kid:{cur:'#FFFFFF',past:'#FFFFFF',fut:'#FFFFFF'},mom:{cur:'#FFFFFF',past:'#FFFFFF',fut:'#FFFFFF'},friend:{cur:'#FFFFFF',past:'#FFFFFF',fut:'#FFFFFF'},hero:{cur:'#FFFFFF',past:'#FFFFFF',fut:'#FFFFFF'}};
+function captions(t){
+  const c=TL.caps.find(c=>t>=c.start-0.05 && t<c.end+0.25);
+  if(!c) return '';
+  const C=CAPC[c.spk];let parts='';
+  c.words.forEach(([w,a,b])=>{const col=t>=a&&t<b+0.02?C.cur:(t>=b?C.past:C.fut);parts+=`<tspan fill="${col}">${w.replace(/&/g,'&amp;')} </tspan>`});
+  const k=clamp((t-c.start+0.05)/0.12);
+  const nch=c.words.map(w=>w[0]).join(' ').length, fs=Math.min(50,1520/nch);
+  return `<g transform="translate(540,1352) scale(${0.9+0.1*k})" opacity="${k}"><text x="0" y="0" text-anchor="middle" font-size="${fs}" font-weight="800" stroke="#000" stroke-width="10" stroke-linejoin="round" paint-order="stroke" letter-spacing="0.5">${parts}</text></g>`;
+}
+
+// ---------- defs ----------
+const DEFS=`<defs>
+<clipPath id="pc"><rect x="0" y="0" width="1080" height="608"/></clipPath>
+<linearGradient id="smokeGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1e22" stop-opacity=".95"/><stop offset=".55" stop-color="#3b3a40" stop-opacity=".8"/><stop offset="1" stop-color="#55545a" stop-opacity=".15"/></linearGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#FFB347" stop-opacity=".55"/><stop offset="1" stop-color="#FFB347" stop-opacity="0"/></radialGradient>
+<linearGradient id="scorch" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#3a2a24" stop-opacity=".7"/><stop offset="1" stop-color="#3a2a24" stop-opacity="0"/></linearGradient>
+<filter id="gray"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.05" intercept="-0.02"/><feFuncG type="linear" slope="1.05" intercept="-0.02"/><feFuncB type="linear" slope="1.05" intercept="-0.02"/></feComponentTransfer></filter>
+<filter id="soft"><feGaussianBlur stdDeviation="1.1"/></filter>
+<pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#000" opacity=".18"/></pattern>
+<filter id="mfblur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+<radialGradient id="mfbone" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#F6F2EF"/><stop offset=".7" stop-color="#ECE6E3"/><stop offset="1" stop-color="#DCD5D2"/></radialGradient>
+<linearGradient id="mfhood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#433B52"/><stop offset="1" stop-color="#2F2939"/></linearGradient>
+<radialGradient id="cardbg" cx=".5" cy=".45" r=".75"><stop offset="0" stop-color="#F2EEE7"/><stop offset=".75" stop-color="#E9E4DC"/><stop offset="1" stop-color="#D9D2C8"/></radialGradient>
+<pattern id="dots" width="41" height="41" patternUnits="userSpaceOnUse" x="12" y="8"><circle cx="20" cy="20" r="3.2" fill="#D9D3CA"/></pattern>
+<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F1ECE6"/><stop offset="1" stop-color="#E2DCD3"/></linearGradient>
+<radialGradient id="lampGlow"><stop offset="0" stop-color="#FFD98A" stop-opacity=".35"/><stop offset="1" stop-color="#FFD98A" stop-opacity="0"/></radialGradient>
+<linearGradient id="winterSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9CC9E6"/><stop offset="1" stop-color="#DDEBF5"/></linearGradient>
+<linearGradient id="ice" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D4EEF8"/><stop offset=".6" stop-color="#B5DDEE"/><stop offset="1" stop-color="#9FCFE5"/></linearGradient>
+<linearGradient id="lakeSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8EC3E6"/><stop offset="1" stop-color="#D6EAF4"/></linearGradient>
+<linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2E7AAE"/><stop offset=".5" stop-color="#1D5A86"/><stop offset="1" stop-color="#123C5C"/></linearGradient>
+</defs>`;
+// ---------- shared (from ep8) ----------
+const P_=k=>TL.ph[k][0], PE=k=>TL.ph[k][1];
+const CLIP=n=>TL.clips.find(c=>c.name===n);
+const HERO0={skin:'#E2A77E',hair:'#2E2A28',top:'#C8453A',pants:'#3B4A3A',shoe:'#F4F1EC',hairStyle:'short'};
+function heroO(o){return Object.assign({x:760,y:560,s:1.0,face:'neutral',flip:false,seed:1,blink:blinkAt(T,1),mouth:envOf('hero')},o)}
+const ease=k=>{k=clamp(k);return k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2};
+const E=(t,a,b)=>ease((t-a)/(b-a));
+const lerp2=(p,q,k)=>[mix(p[0],q[0],k),mix(p[1],q[1],k)];
+function kpath(t,K){ if(t<=K[0][0]) return K[0][1]; for(let i=0;i<K.length-1;i++){ if(t<=K[i+1][0]) return lerp2(K[i][1],K[i+1][1],E(t,K[i][0],K[i+1][0])); } return K[K.length-1][1]; }
+function kval(t,K){ if(t<=K[0][0]) return K[0][1]; for(let i=0;i<K.length-1;i++){ if(t<=K[i+1][0]) return mix(K[i][1],K[i+1][1],E(t,K[i][0],K[i+1][0])); } return K[K.length-1][1]; }
+function hx2(h){return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)]}
+function lc(a,b,k){ k=clamp(k); const A_=hx2(a),B_=hx2(b); return '#'+A_.map((v,i)=>Math.round(mix(v,B_[i],k)).toString(16).padStart(2,'0')).join(''); }
+function ik(sx,sy,hx,hy,l1,l2,bend){ const dx=hx-sx, dy=hy-sy; let d=Math.hypot(dx,dy); d=Math.min(d,l1+l2-0.5); d=Math.max(d,Math.abs(l1-l2)+1);
+  const ph=Math.atan2(dx,dy), al=Math.acos(clamp((l1*l1+d*d-l2*l2)/(2*l1*d),-1,1)); const a1=ph+bend*al;
+  const ex=sx+Math.sin(a1)*l1, ey=sy+Math.cos(a1)*l1; const th2=Math.atan2(hx-ex,hy-ey);
+  const D=180/Math.PI; return [a1*D,(th2-a1)*D]; }
+const armR=(x,y,b=-1)=>ik(44,-158,x,y,50,46,b), armL=(x,y,b=1)=>ik(-44,-158,x,y,50,46,b);
+const lerpA=(p,q,k)=>[mix(p[0],q[0],k),mix(p[1],q[1],k)];
+// ---------- ep24: skip the seat belt on a plane (cabin seen from the front, clear-air turbulence, flash-forward hook, boarding-pass punchline) ----------
+const HERO={skin:'#E2A77E',hair:'#3A2A22',top:'#E5383B',pants:'#2D3550',shoe:'#F4F1EC',hairStyle:'full'};
+const NEIGH={skin:'#F0C29C',hair:'#8A3E26',top:'#3FA7A0',pants:'#3A3550',shoe:'#7A4A3A',hairStyle:'wavy'};
+const OLDM={skin:'#E8B48A',hair:'#D8D3CB',top:'#8A6A48',pants:'#4A4038',shoe:'#5A3A2A',hairStyle:'full'};
+const hsh=i=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+let CAM={s:1,x:540,y:304};
+const SX=wx=>540+(wx-CAM.x)*CAM.s, SY=wy=>304+(wy-CAM.y)*CAM.s;
+// ----- key times -----
+const D0=()=>P_('n3.1')+0.12;            // the plane drops
+const SM=()=>D0()+0.3;                   // slow-mo starts
+const FZ=()=>PE('n3.3')+0.3;             // freeze
+const UB=()=>P_('h1.0')+1.75;            // unbuckle click
+const LD0=()=>PE('h1.1')+0.05, LD1=()=>PE('h1.1')+0.95; // lie down
+const GD=()=>P_('n4.2')+0.08;            // good path drop
+// ----- perspective -----
+const VPX=540, VPY=130;
+const pf=Z=>600/(600+Z);
+const pr=(X,Y,Z)=>{const f=pf(Z);return [VPX+X*f, VPY+Y*f];};
+const pt=p=>`${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+const quad=(a,b,c,d,fill,extra='')=>`<path d="M${pt(a)} L${pt(b)} L${pt(c)} L${pt(d)}Z" fill="${fill}" ${extra}/>`;
+let DROPY=0, JOLT=0;   // window view shift, passenger jolt (set per frame)
+// ----- cabin shell -----
+function windowAt(side,Z,shade){ const X=side*600, f=pf(Z); const c=pr(X,27,Z); const rx=Math.max(4,58*f*0.55), ry=44*f; let s='';
+  const id=`w${side>0?'r':'l'}${Math.round(Z)}`;
+  s+=`<clipPath id="${id}"><ellipse cx="${c[0]}" cy="${c[1]}" rx="${rx}" ry="${ry}"/></clipPath>`;
+  s+=`<ellipse cx="${c[0]}" cy="${c[1]}" rx="${rx+7*f}" ry="${ry+8*f}" fill="#D9D4CA" stroke="${OL}" stroke-width="${Math.max(1.2,3*f)}"/>`;
+  s+=`<g clip-path="url(#${id})"><rect x="${c[0]-rx}" y="${c[1]-ry}" width="${rx*2}" height="${ry*2}" fill="url(#winSky)"/>`;
+  // far haze band (moves up when the plane drops)
+  const hy=c[1]+ry*0.55-DROPY*f*1.4; s+=`<rect x="${c[0]-rx}" y="${hy}" width="${rx*2}" height="${ry*2}" fill="#EAF4FB" opacity=".85"/><rect x="${c[0]-rx}" y="${hy+ry*0.35}" width="${rx*2}" height="${ry*2}" fill="#C9DDEB"/>`;
+  if(side>0) s+=`<circle cx="${c[0]+rx*0.2}" cy="${c[1]-ry*0.3}" r="${ry*0.7}" fill="#FFF7D6" opacity=".55"/>`;
+  s+=`<path d="M${c[0]-rx*0.5},${c[1]-ry*0.6} L${c[0]+rx*0.2},${c[1]+ry*0.5}" stroke="#fff" stroke-width="${4*f}" opacity=".35"/></g>`;
+  if(shade) s+=`<path d="M${c[0]-rx-2},${c[1]-ry-2} L${c[0]+rx+2},${c[1]-ry-2} L${c[0]+rx+2},${c[1]-ry+ry*shade*2} L${c[0]-rx-2},${c[1]-ry+ry*shade*2}Z" fill="#E9E5DE" stroke="${OL}" stroke-width="${2*f}" clip-path="url(#${id})"/>`;
+  return s; }
+function cabin(o={}){ let s=''; const ZF=2400;
+  s+=`<rect x="-400" y="-300" width="1900" height="1200" fill="#E7E2D8"/>`;
+  // ceiling
+  s+=quad(pr(-90,-335,-300),pr(90,-335,-300),pr(90,-335,ZF),pr(-90,-335,ZF),'#F3F0EA');
+  s+=quad(pr(-600,-245,-300),pr(-90,-335,-300),pr(-90,-335,ZF),pr(-600,-245,ZF),'#ECE8E0');
+  s+=quad(pr(600,-245,-300),pr(90,-335,-300),pr(90,-335,ZF),pr(600,-245,ZF),'#ECE8E0');
+  for(const X of [-60,60]){ const a=pr(X,-333,-300), b=pr(X,-333,ZF); s+=`<path d="M${pt(a)} L${pt(b)}" stroke="#FFF6D8" stroke-width="5" opacity=".9"/>`; }
+  for(const Z of [300,700,1100,1500,1900]) s+=`<path d="M${pt(pr(-90,-335,Z))} L${pt(pr(90,-335,Z))}" stroke="#D6D1C7" stroke-width="2"/>`;
+  // walls
+  for(const sd of [-1,1]){ const X=sd*600;
+    s+=quad(pr(X,-40,-300),pr(X,-40,ZF),pr(X,430,ZF),pr(X,430,-300),'#E2DDD3');
+    s+=quad(pr(X,65,-300),pr(X,65,ZF),pr(X,85,ZF),pr(X,85,-300),'#D6D0C4');
+    for(let i=0;i<7;i++){ const Z=150+i*300; s+=windowAt(sd,Z,(sd<0&&i===2)?0.45:(sd>0&&i===4)?0.7:0); } }
+  // floor + aisle carpet
+  s+=quad(pr(-600,430,-300),pr(600,430,-300),pr(600,430,ZF),pr(-600,430,ZF),'#7C8796');
+  s+=quad(pr(-75,430,-300),pr(55,430,-300),pr(55,430,ZF),pr(-75,430,ZF),'#5E6B85');
+  for(const Z of [200,500,800,1100,1400,1700,2000]) s+=`<path d="M${pt(pr(-75,430,Z))} L${pt(pr(55,430,Z))}" stroke="#4E5A72" stroke-width="2"/>`;
+  for(const X of [-75,55]) s+=`<path d="M${pt(pr(X,430,-300))} L${pt(pr(X,430,ZF))}" stroke="#C9CED6" stroke-width="3" opacity=".8"/>`;
+  // far wall: galley curtain + exit sign
+  const fa=pr(-600,-245,ZF), fb=pr(600,430,ZF); s+=`<rect x="${fa[0]}" y="${fa[1]}" width="${fb[0]-fa[0]}" height="${fb[1]-fa[1]}" fill="#D9D3C8" stroke="${OL}" stroke-width="2"/>`;
+  const cu=pr(-70,-215,ZF), cu2=pr(50,430,ZF); s+=`<rect x="${cu[0]}" y="${cu[1]}" width="${cu2[0]-cu[0]}" height="${cu2[1]-cu[1]}" fill="#2F4A78"/>`;
+  for(let i=0;i<5;i++) s+=`<path d="M${cu[0]+4+i*5},${cu[1]} L${cu[0]+4+i*5},${cu2[1]}" stroke="#25395E" stroke-width="2"/>`;
+  const ex=pr(-10,-275,ZF); s+=`<rect x="${ex[0]-16}" y="${ex[1]-6}" width="32" height="12" rx="2" fill="#2FAE5E"/><text x="${ex[0]}" y="${ex[1]+4}" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">EXIT</text>`;
+  // overhead bins (aisle-facing doors + bottoms)
+  for(const sd of [-1,1]){ const Xi=sd*75, Xo=sd*600;
+    s+=quad(pr(Xo,-40,-300),pr(Xi,-40,-300),pr(Xi,-40,ZF),pr(Xo,-40,ZF),'#D2CCC1',`stroke="${OL}" stroke-width="2"`);
+    s+=quad(pr(Xi,-245,-300),pr(Xi,-40,-300),pr(Xi,-40,ZF),pr(Xi,-245,ZF),'#E4DFD6',`stroke="${OL}" stroke-width="2"`);
+    const Zs=[0,320,700,1100,1500,1950,2400];
+    for(let i=1;i<Zs.length-1;i++) s+=`<path d="M${pt(pr(Xi,-245,Zs[i]))} L${pt(pr(Xi,-40,Zs[i]))}" stroke="${OL}" stroke-width="${2.6*pf(Zs[i])+0.6}"/>`;
+    for(let i=0;i<Zs.length-1;i++){ const Zm=(Zs[i]+Zs[i+1])/2, f=pf(Zm), h=pr(Xi,-65,Zm); s+=`<rect x="${h[0]-14*f}" y="${h[1]-5*f}" width="${28*f}" height="${10*f}" rx="${4*f}" fill="#9EA3AB"/>`; }
+    s+=`<path d="M${pt(pr(Xi,-40,-300))} L${pt(pr(Xi,-40,ZF))}" stroke="#B9B2A6" stroke-width="4"/>`; }
+  return s; }
+// passenger service unit (under the near bin, above each block): reading lights + seat belt sign
+function psu(cx,on,glow){ let s=`<g transform="translate(${cx},104)"><rect x="-150" y="-12" width="300" height="30" rx="8" fill="#CFC9BE" stroke="${OL}" stroke-width="2.5"/>`;
+  for(const x of [-110,-70,-30]) s+=`<circle cx="${x}" cy="3" r="8" fill="#F1EEE6" stroke="${OL}" stroke-width="2"/>`;
+  for(const x of [90,120]) s+=`<circle cx="${x}" cy="3" r="9" fill="#B8B2A7" stroke="${OL}" stroke-width="2"/><circle cx="${x}" cy="3" r="3" fill="#6E6A63"/>`;
+  s+=`<rect x="12" y="-8" width="56" height="22" rx="5" fill="${on?'#FFB547':'#6D6A66'}" stroke="${OL}" stroke-width="2"/>`;
+  if(on&&glow) s+=`<circle cx="40" cy="3" r="${34+glow*10}" fill="url(#signGlow)" opacity="${0.6+0.4*glow}"/>`;
+  s+=`<g transform="translate(40,3)" stroke="${on?'#4A2A00':'#4E4B47'}" stroke-width="2.4" fill="none" stroke-linecap="round"><circle cx="0" cy="-5" r="2.6" fill="${on?'#4A2A00':'#4E4B47'}"/><path d="M0,-2 L0,4 M-6,1 L6,1"/><path d="M-9,5 Q0,11 9,5"/></g>`;
+  return s+`</g>`; }
+// ----- seats -----
+const SEATX=[118,255,392,668,805,942], SEATTOP=236, CUSH=494, FLOOR=562;
+function seatBack(cx){ return `<rect x="${cx-66}" y="${SEATTOP}" width="132" height="${CUSH-SEATTOP+14}" rx="26" fill="#3D5A80" stroke="${OL}" stroke-width="4"/><rect x="${cx-48}" y="${SEATTOP+8}" width="96" height="46" rx="12" fill="#F4F1EC" stroke="${OL}" stroke-width="3"/><path d="M${cx-30},${SEATTOP+31} q30,-12 60,0" stroke="#3D5A80" stroke-width="4" fill="none"/><path d="M${cx-52},${SEATTOP+80} L${cx-52},${CUSH-20} M${cx+52},${SEATTOP+80} L${cx+52},${CUSH-20}" stroke="#34507A" stroke-width="5" opacity=".7"/>`; }
+function seatFront(cx){ return `<rect x="${cx-68}" y="${CUSH-8}" width="136" height="40" rx="14" fill="#4A6A94" stroke="${OL}" stroke-width="4"/><path d="M${cx-58},${CUSH+2} L${cx+58},${CUSH+2}" stroke="#6C8BB4" stroke-width="4" opacity=".7"/><rect x="${cx-50}" y="${CUSH+32}" width="10" height="${FLOOR-CUSH-32}" fill="#5E636B"/><rect x="${cx+40}" y="${CUSH+32}" width="10" height="${FLOOR-CUSH-32}" fill="#5E636B"/>`; }
+function armrest(x){ return `<rect x="${x-9}" y="${CUSH-48}" width="18" height="54" rx="6" fill="#8E949C" stroke="${OL}" stroke-width="3"/><rect x="${x-12}" y="${CUSH-54}" width="24" height="14" rx="6" fill="#6F757D" stroke="${OL}" stroke-width="3"/>`; }
+const ARMX=[50,187,323,460,600,737,873,1010];
+// lap belt (in the person's mid layer)
+function lapBelt(st){ if(!st) return ''; const col=st.glow?'#3FE08A':'#5C6670'; let s='';
+  if(st.open){ return ''; }
+  const tg=st.tight||0;
+  s+=`<path d="M-66,-74 Q0,${-64+tg*4} 66,-74" stroke="${OL}" stroke-width="20" fill="none" stroke-linecap="round"/><path d="M-66,-74 Q0,${-64+tg*4} 66,-74" stroke="${col}" stroke-width="12" fill="none" stroke-linecap="round"/>`;
+  s+=`<rect x="-17" y="-80" width="34" height="22" rx="4" fill="#C9CED6" stroke="${OL}" stroke-width="3"/><rect x="-9" y="-75" width="18" height="11" rx="2" fill="#9AA1AB"/>`;
+  if(st.glow) s+=`<path d="M-66,-74 Q0,-64 66,-74" stroke="#3FE08A" stroke-width="26" fill="none" opacity="${0.25+0.15*Math.sin(T*8)}" stroke-linecap="round"/>`;
+  return s; }
+function openBelt(cx,k){ // loose belt halves lying on the cushion
+  return `<path d="M${cx-64},${CUSH-6} Q${cx-40},${CUSH+8-k*6} ${cx-16},${CUSH+14}" stroke="${OL}" stroke-width="18" fill="none" stroke-linecap="round"/><path d="M${cx-64},${CUSH-6} Q${cx-40},${CUSH+8-k*6} ${cx-16},${CUSH+14}" stroke="#5C6670" stroke-width="10" fill="none" stroke-linecap="round"/><rect x="${cx-24}" y="${CUSH+6}" width="26" height="18" rx="4" fill="#C9CED6" stroke="${OL}" stroke-width="3"/>
+  <path d="M${cx+64},${CUSH-6} Q${cx+40},${CUSH+8} ${cx+22},${CUSH+16}" stroke="${OL}" stroke-width="18" fill="none" stroke-linecap="round"/><path d="M${cx+64},${CUSH-6} Q${cx+40},${CUSH+8} ${cx+22},${CUSH+16}" stroke="#5C6670" stroke-width="10" fill="none" stroke-linecap="round"/><rect x="${cx+12}" y="${CUSH+9}" width="16" height="14" rx="3" fill="#9AA1AB" stroke="${OL}" stroke-width="2.5"/>`; }
+// ----- rigs -----
+function legsSvg(L,st){ let s=''; const hip=[[-18,-66],[18,-66]];
+  if(L.sit>0.01){ const k=L.sit; [0,1].forEach(i=>{ const sd=i?1:-1, hx=hip[i][0], hy=hip[i][1]; const kx=hx+sd*mix(2,9,k), ky=mix(-35,-44,k); const fx=hx+sd*mix(0,6,k)+(i?L.aR:L.aL)*0.2, fy=0;
+      s+=`<path d="M${hx},${hy} L${kx},${ky} L${fx},${fy}" stroke="${OL}" stroke-width="${32+6*k}" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M${hx},${hy} L${kx},${ky} L${fx},${fy}" stroke="${st.pants}" stroke-width="${24+6*k}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+      s+=`<ellipse cx="${kx}" cy="${ky-2}" rx="${15*k+1}" ry="${11*k+1}" fill="${st.pants}" stroke="${OL}" stroke-width="3"/><ellipse cx="${kx-3*sd}" cy="${ky-6}" rx="${6*k}" ry="${3*k}" fill="#fff" opacity=".18"/>`;
+      s+=`<g transform="translate(${fx},${fy+2})"><ellipse cx="${sd*5}" cy="0" rx="19" ry="10" fill="${st.shoe}" stroke="${OL}" stroke-width="4"/></g>`; });
+    s+=`<path d="M-34,-56 Q0,${-46} 34,-56" stroke="${OL}" stroke-width="3" fill="none" opacity="${0.35*k}"/>`; return s; }
+  [[L.aL,L.lL],[L.aR,L.lR]].forEach(([a,lift],i)=>{ const r=a*Math.PI/180, len=62-(lift||0)*0.6; const fx=hip[i][0]+Math.sin(r)*len, fy=hip[i][1]+Math.cos(r)*len;
+    s+=`<path d="M${hip[i][0]},${hip[i][1]} L${fx},${fy}" stroke="${OL}" stroke-width="32" stroke-linecap="round"/><path d="M${hip[i][0]},${hip[i][1]} L${fx},${fy}" stroke="${st.pants}" stroke-width="24" stroke-linecap="round"/>`;
+    s+=`<g transform="translate(${fx},${fy+2}) rotate(${-a*0.5})"><ellipse cx="${i?6:-6}" cy="0" rx="19" ry="10" fill="${st.shoe}" stroke="${OL}" stroke-width="4"/></g>`; });
+  return s; }
+// body transform: hip at (x,y), rotate -th about the hip, scale S
+function bodyTr(P){ return `translate(${P.x},${P.y}) rotate(${-(P.th||0)}) scale(${P.S||1}) translate(0,66)`; }
+function lw(P,lx,ly){ const S=P.S||1, a=-(P.th||0)*Math.PI/180; const x=lx*S, y=(ly+66)*S; return [P.x+x*Math.cos(a)-y*Math.sin(a), P.y+x*Math.sin(a)+y*Math.cos(a)]; }
+function body(P,st){ const o=Object.assign({x:0,y:0,s:1,seed:P.seed||1,face:'neutral'},P.o); o.legsSvg=legsSvg(P.legs||{aL:-4,aR:4,sit:1},st); o.mid=(o.mid||'')+lapBelt(P.belt); return g(bodyTr(P),person(o,st)); }
+const neckPillow=`<path d="M-50,-170 Q-58,-140 -30,-136 Q0,-130 30,-136 Q58,-140 50,-170" stroke="${OL}" stroke-width="30" fill="none" stroke-linecap="round"/><path d="M-50,-170 Q-58,-140 -30,-136 Q0,-130 30,-136 Q58,-140 50,-170" stroke="#F6C945" stroke-width="22" fill="none" stroke-linecap="round"/>`;
+const bagSvg=(x,y,rot,sc=1)=>`<g transform="translate(${x},${y}) rotate(${rot}) scale(${sc})"><path d="M-22,-16 L22,-16 L19,16 L-19,16Z" fill="#3E7DD8" stroke="${OL}" stroke-width="3" stroke-linejoin="round"/><path d="M-22,-16 l4,-5 l4,5 l4,-5 l4,5 l4,-5 l4,5 l4,-5 l4,5 l4,-5 l4,5" fill="#3E7DD8" stroke="${OL}" stroke-width="2.5"/><ellipse cx="-4" cy="2" rx="7" ry="5" fill="#E2A25A" stroke="${OL}" stroke-width="2"/><ellipse cx="7" cy="6" rx="6" ry="4.5" fill="#E2A25A" stroke="${OL}" stroke-width="2"/><text x="0" y="-4" text-anchor="middle" font-size="8" font-weight="800" fill="#fff">NUTS</text></g>`;
+const cupSvg=(x,y,lid)=>`<g transform="translate(${x},${y})"><path d="M-12,-16 L12,-16 L9,14 L-9,14Z" fill="#fff" stroke="${OL}" stroke-width="3" stroke-linejoin="round"/><rect x="-12" y="-4" width="24" height="9" fill="#C8A36A"/>${lid?`<rect x="-14" y="-21" width="28" height="7" rx="3" fill="#F4F1EC" stroke="${OL}" stroke-width="2.5"/>`:`<ellipse cx="0" cy="-15" rx="11" ry="3" fill="#6B3E1E"/>`}</g>`;
+const blob=(x,y,r,ph)=>`<path d="M${x-r},${y} C${x-r},${y-r*(0.9+0.2*Math.sin(ph))} ${x+r},${y-r*(1.1-0.2*Math.sin(ph))} ${x+r},${y} C${x+r},${y+r*0.9} ${x-r},${y+r*(0.8+0.2*Math.cos(ph))} ${x-r},${y}Z" fill="#7A4A26" stroke="${OL}" stroke-width="2.5"/><circle cx="${x-r*0.3}" cy="${y-r*0.3}" r="${r*0.22}" fill="#fff" opacity=".5"/>`;
+function zzz(x,y,t0,k=1){ if(k<=0.01) return ''; let s=''; for(let i=0;i<3;i++){ const p=((T-t0)*0.6+i/3)%1; s+=`<text x="${x+p*40+i*4}" y="${y-p*70}" font-size="${20+p*16}" font-weight="800" fill="#fff" stroke="${OL}" stroke-width="4" paint-order="stroke" opacity="${k*(p<0.15?p/0.15:1-p)}">Z</text>`; } return s; }
+// ----- background passengers in rows behind -----
+const ROWS=[{Z:330,pas:[{X:-440,st:OLDM,act:'old'},{X:-170,st:{skin:'#C98D63',hair:'#2B1D18',top:'#8E5BC2',pants:'#333',shoe:'#eee',hairStyle:'curly'},act:'read'},{X:330,st:{skin:'#8D5B3E',hair:'#1E1612',top:'#F6C945',pants:'#333',shoe:'#eee',hairStyle:'full'},act:'drink'}]},
+  {Z:720,pas:[{X:-300,st:{skin:'#E2A77E',hair:'#5A3A2A',top:'#3E6FC0',pants:'#333',shoe:'#eee',hairStyle:'full'},act:'sleep'},{X:190,st:{skin:'#F0C29C',hair:'#1E1612',top:'#E86A90',pants:'#333',shoe:'#eee',hairStyle:'wavy'},act:'phone'},{X:460,st:{skin:'#C98D63',hair:'#3A2A22',top:'#7FA6D6',pants:'#333',shoe:'#eee',hairStyle:'full'},act:'read'}]},
+  {Z:1150,pas:[{X:-440,st:{skin:'#F0C29C',hair:'#A0452E',top:'#E0AE2A',pants:'#333',shoe:'#eee',hairStyle:'full'}},{X:-170,st:{skin:'#8D5B3E',hair:'#2B1D18',top:'#5FA8A0',pants:'#333',shoe:'#eee',hairStyle:'curly'}},{X:190,st:{skin:'#E8B48A',hair:'#6B3E26',top:'#C8453A',pants:'#333',shoe:'#eee',hairStyle:'wavy'}},{X:330,st:{skin:'#E2A77E',hair:'#1E1612',top:'#4A3B5C',pants:'#333',shoe:'#eee',hairStyle:'full'}}]}];
+const RSEAT=[-440,-305,-170,190,330,470];
+function rowsBehind(o={}){ let s=''; const ROWYTOP=-140, ROWCUSH=280-215;
+  for(let ri=ROWS.length-1;ri>=0;ri--){ const R=ROWS[ri], f=pf(R.Z);
+    // seat backs (front faces)
+    for(const X of RSEAT){ const a=pr(X-66,SEATTOP-VPY,R.Z), w=132*f, h=(CUSH-SEATTOP+14)*f; s+=`<rect x="${a[0]}" y="${a[1]}" width="${w}" height="${h}" rx="${24*f}" fill="#3D5A80" stroke="${OL}" stroke-width="${3*f+0.6}"/><rect x="${a[0]+18*f}" y="${a[1]+8*f}" width="${96*f}" height="${44*f}" rx="${10*f}" fill="#F4F1EC" stroke="${OL}" stroke-width="${2*f+0.5}"/>`; }
+    for(const [i,p] of R.pas.entries()){ const hip=pr(p.X,CUSH-VPY,R.Z); const jy=-JOLT*(12+hsh(ri*7+i)*10)*f;
+      let ob={x:hip[0],y:hip[1]+66*f+jy,s:f,seed:ri*3+i,face:JOLT>0.3?'shock':'neutral',blink:blinkAt(T,ri*2+i),noLegs:true,armL:armL(-60,-72),armR:armR(62,-74),lookX:hsh(i+ri)*6-3};
+      if(p.act==='read'){ ob.armL=armL(-24,-110,-1); ob.armR=armR(26,-110,1); ob.lookY=4; ob.holdR=(hx,hy)=>`<rect x="${hx-50}" y="${hy-34}" width="54" height="40" rx="4" fill="${['#E5383B','#3E6FC0','#3FB27F'][i%3]}" stroke="${OL}" stroke-width="3" transform="rotate(${Math.sin(T*0.7+i)*3},${hx-24},${hy-14})"/>`; }
+      if(p.act==='sleep'){ ob.blink=1; ob.tilt=8; }
+      if(p.act==='old'){ ob.blink=JOLT>0.1||o.oldAwake?blinkAt(T,6):1; ob.tilt=JOLT>0.1||o.oldAwake?0:-8; ob.mid=neckPillow; ob.face=JOLT>0.3?'shock':'neutral'; }
+      if(p.act==='window'){ ob.lookX=-6; }
+      if(p.act==='drink'){ const up=Math.max(0,Math.sin(T*0.9+1))>0.7; ob.armR=up?armR(10,-200,1):armR(40,-110,1); ob.holdR=(hx,hy)=>`<rect x="${hx-8}" y="${hy-24}" width="16" height="24" rx="3" fill="#fff" stroke="${OL}" stroke-width="3"/>`; }
+      if(p.act==='phone'){ ob.armR=armR(22,-130,1); ob.lookY=5; ob.holdR=(hx,hy)=>`<rect x="${hx-9}" y="${hy-30}" width="18" height="30" rx="4" fill="#222" stroke="${OL}" stroke-width="2.5"/><rect x="${hx-6}" y="${hy-27}" width="12" height="22" fill="#7FD3FF"/>`; }
+      if(JOLT>0.3){ ob.armL=armL(-70,-150); ob.armR=armR(70,-150); }
+      s+=person(ob,p.st);
+      if(p.act==='old'&&!(JOLT>0.1||o.oldAwake)) s+=`<g transform="translate(${hip[0]},${hip[1]+66*f+jy-238*f}) rotate(-8) scale(${f})"><rect x="-44" y="-12" width="88" height="24" rx="10" fill="#5A4A7A" stroke="${OL}" stroke-width="3"/></g>`;
+    }
+    // armrests tops
+    for(const X of [-510,-372,-237,-100,120,260,400,540]){ const a=pr(X,CUSH-VPY-48,R.Z); s+=`<rect x="${a[0]-8*f}" y="${a[1]}" width="${16*f}" height="${50*f}" rx="${5*f}" fill="#8E949C" stroke="${OL}" stroke-width="${2*f+0.4}"/>`; }
+  }
+  return s; }
+// flight attendant far down the aisle with a trolley
+function attendant(o={}){ const Z=1650+Math.sin(T*0.15)*60, f=pf(Z), p=pr(-10,430,Z); const jy=-JOLT*30*f; let s='';
+  const cart=pr(-10,430,Z-140), cf=pf(Z-140); s+=`<g transform="translate(${cart[0]},${cart[1]+jy*1.4}) scale(${cf})"><rect x="-46" y="-150" width="92" height="140" rx="6" fill="#B9C2CF" stroke="${OL}" stroke-width="4"/><rect x="-40" y="-140" width="80" height="16" fill="#9EA9B8"/><rect x="-40" y="-104" width="80" height="16" fill="#9EA9B8"/><rect x="-30" y="-176" width="14" height="26" fill="#fff" stroke="${OL}" stroke-width="3"/><rect x="2" y="-172" width="22" height="22" fill="#E5383B" stroke="${OL}" stroke-width="3"/><circle cx="-30" cy="-6" r="8" fill="#333"/><circle cx="30" cy="-6" r="8" fill="#333"/></g>`;
+  s+=person({x:p[0]+60*f,y:p[1]+jy,s:f*1.0,seed:9,face:JOLT>0.3?'shock':'happy',armL:armL(-40,-110,-1),armR:armR(-20,-120,1),blink:blinkAt(T,9)},{skin:'#E8B48A',hair:'#2B1D18',top:'#2F4A78',pants:'#2F4A78',shoe:'#222',hairStyle:'bun',scarf:'#E5383B'});
+  return s; }
+// ----- front row: everything in the near row -----
+function sideWall(sd){ const x0=sd>0?1012:48, x1=sd>0?1500:-440; const wx=sd>0?1090:-30; const id='nw'+(sd>0?'r':'l');
+  return `<path d="M${x0},96 L${x1},40 L${x1},640 L${x0},600Z" fill="#DDD7CC" stroke="${OL}" stroke-width="3"/><path d="M${x0},330 L${x1},330" stroke="#CFC8BB" stroke-width="10"/><clipPath id="${id}"><ellipse cx="${wx}" cy="200" rx="34" ry="52"/></clipPath><ellipse cx="${wx}" cy="200" rx="44" ry="62" fill="#D9D4CA" stroke="${OL}" stroke-width="3"/><g clip-path="url(#${id})"><rect x="${wx-40}" y="140" width="80" height="120" fill="url(#winSky)"/><rect x="${wx-40}" y="${232-DROPY*1.2}" width="80" height="60" fill="#EAF4FB" opacity=".85"/><rect x="${wx-40}" y="${248-DROPY*1.2}" width="80" height="60" fill="#C9DDEB"/><path d="M${wx-20},160 L${wx+10},230" stroke="#fff" stroke-width="5" opacity=".35"/></g>`; }
+function frontRow(st){ let s=sideWall(1)+sideWall(-1);
+  for(const cx of SEATX) s+=seatBack(cx);
+  // neighbour (aisle seat, left block)
+  const nj=-st.jolt*16;
+  const nP={x:392,y:CUSH+nj,S:1,seed:4,legs:{aL:-6,aR:6,sit:1},belt:{glow:st.beltGlow},o:{face:st.nFace||'neutral',lookX:st.nLook==null?4:st.nLook,blink:blinkAt(T,4),mouth:envOf('friend'),armL:st.jolt>0.3?armL(-70,-150):armL(-60,-72),armR:st.nArmR||armR(30,-104,1),holdR:st.cup?((hx,hy)=>cupSvg(hx+4,hy-12,st.lid)):null}};
+  // window passenger (old man, eye mask, neck pillow)
+  const oj=-st.jolt*14;
+  const oP={x:118,y:CUSH+oj,S:1,seed:6,legs:{aL:-6,aR:6,sit:1},belt:{glow:st.beltGlow},o:{face:st.oFace||'neutral',blink:st.oAwake?blinkAt(T,6):1,tilt:st.oAwake?0:-8,armL:st.jolt>0.3?armL(-70,-150):armL(-30,-96,-1),armR:st.jolt>0.3?armR(70,-150):armR(32,-92,1),mid:neckPillow}};
+  s+=seatFront(118)+seatFront(255)+seatFront(392)+seatFront(668)+seatFront(805)+seatFront(942);
+  // jacket on the empty middle seat (left block) + backpack on the window seat (right block)
+  s+=`<path d="M205,${CUSH-14} Q255,${CUSH-40-st.jolt*20} 305,${CUSH-12} L300,${CUSH+16} L210,${CUSH+16}Z" fill="#6B7F4A" stroke="${OL}" stroke-width="3"/>`;
+  s+=`<g transform="translate(${st.packX||965},${CUSH-40-st.jolt*26}) rotate(${st.jolt*-12})"><rect x="-38" y="-46" width="76" height="86" rx="20" fill="#2F6F68" stroke="${OL}" stroke-width="4"/><rect x="-26" y="-6" width="52" height="34" rx="8" fill="#3E8A82" stroke="${OL}" stroke-width="3"/></g>`;
+  s+=`<g transform="translate(118,${CUSH-10-st.jolt*22})"><path d="M-60,-6 Q0,-26 60,-6 L58,26 L-58,26Z" fill="#B7465A" stroke="${OL}" stroke-width="3"/><path d="M-50,4 L50,4 M-50,14 L50,14" stroke="#9A3446" stroke-width="3"/><rect x="-30" y="-60" width="60" height="40" rx="16" fill="#F4F1EC" stroke="${OL}" stroke-width="3" transform="rotate(${-6+st.jolt*20})"/></g>`;
+  s+=body(nP,NEIGH);
+  if(st.coffeeBlob) s+=st.coffeeBlob;
+  s+=st.heroBelow||'';
+  if(st.openBelt) s+=openBelt(805,st.openK||0);
+  s+=st.hero||'';
+  for(const x of ARMX) if(!(st.noArm&&st.noArm.includes(x))) s+=armrest(x);
+  s+=st.heroFront||'';
+  return s; }
+// ----- HUD -----
+function beltWidget(k,on,air){ if(k<=0.01) return ''; const col=on?'#3FE08A':'#FF6B5E'; let s=`<g transform="translate(26,20) scale(${k})"><rect width="322" height="86" rx="16" fill="#1d1b24" stroke="${col}" stroke-width="3"/>`;
+  s+=`<g transform="translate(40,44)"><path d="M-24,-6 L24,-6" stroke="${col}" stroke-width="9" stroke-linecap="round"/>${on?`<rect x="-10" y="-14" width="20" height="16" rx="3" fill="#C9CED6"/>`:`<path d="M-24,4 L-6,14 M24,4 L6,14" stroke="${col}" stroke-width="6" stroke-linecap="round"/>`}</g>`;
+  s+=`<text x="78" y="38" font-size="22" font-weight="800" fill="${col}">SEAT BELT: ${on?'ON':'OFF'}</text>`;
+  s+=`<text x="78" y="68" font-size="19" font-weight="800" fill="${air.bad?'#FF9A90':'#9FD6FF'}">${air.txt}</text>`;
+  if(!on) s+=`<circle cx="300" cy="22" r="7" fill="#FF6B5E" opacity="${0.5+0.5*Math.sin(T*10)}"/>`;
+  return s+`</g>`; }
+function poll(x,y,sc,st={}){ if(sc<=0.01) return ''; const fill=clamp(st.fill==null?1:st.fill); let s='';
+  s+=`<rect x="-300" y="-96" width="600" height="192" rx="22" fill="#fff" stroke="#2a2018" stroke-width="5"/><text x="0" y="-56" text-anchor="middle" font-size="30" font-weight="800" fill="#2a2018">CLEAR SKY. SEAT BELT?</text>`;
+  const row=(yy,txt,pct,cross,ok)=>{ let r=`<rect x="-276" y="${yy-24}" width="552" height="48" rx="14" fill="#F1ECE6"/><rect x="-276" y="${yy-24}" width="${552*pct*fill}" height="48" rx="14" fill="${ok?'#3FB27F':cross?'#E5383B':'#5EC8FF'}" opacity="${ok||cross?0.9:0.75}"/><text x="-258" y="${yy+10}" font-size="25" font-weight="800" fill="#2a2018">${txt}</text><text x="262" y="${yy+10}" text-anchor="end" font-size="25" font-weight="800" fill="#2a2018">${Math.round(pct*100*fill)}%</text>`;
+    if(cross) r+=`<path d="M-270,${yy} L${-270+520*cross},${yy}" stroke="#2a2018" stroke-width="6" stroke-linecap="round"/>`;
+    if(ok) r+=`<g transform="translate(292,${yy-22}) scale(${ok})"><circle r="24" fill="#3FB27F" stroke="#fff" stroke-width="4"/><path d="M-11,0 L-3,8 L12,-8" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`; return r; };
+  s+=row(-6,"OFF. IT'S SAFE",0.78,st.cross||0,0)+row(56,'ON WHEN I SIT',0.22,0,st.ok||0);
+  return `<g transform="translate(${x},${y}) scale(${sc})">${s}</g>`; }
+function arrowLbl(x,y,txt,sc,col='#F6C945',fg='#2a2018',up=false){ if(sc<=0.01) return ''; const w=txt.length*19+36; return `<g transform="translate(${x},${y}) scale(${sc})"><rect x="${-w/2}" y="${up?18:-62}" width="${w}" height="44" rx="14" fill="${col}" stroke="#2a2018" stroke-width="4"/><text y="${up?49:-31}" text-anchor="middle" font-size="27" font-weight="800" fill="${fg}">${txt}</text>${up?`<path d="M-14,18 L14,18 L0,0Z" fill="${col}" stroke="#2a2018" stroke-width="4" stroke-linejoin="round"/>`:`<path d="M-14,-18 L14,-18 L0,0Z" fill="${col}" stroke="#2a2018" stroke-width="4" stroke-linejoin="round"/>`}</g>`; }
+function check(x,y,k){ if(k<=0.01) return ''; return `<g transform="translate(${x},${y}) scale(${k})"><circle r="20" fill="#3FB27F" stroke="#fff" stroke-width="4"/><path d="M-9,0 L-2,7 L10,-7" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`; }
+function slowmo(k,label){ if(k<=0.01) return ''; return `<rect x="0" y="0" width="1080" height="${30*k}" fill="#000"/><rect x="0" y="${608-26*k}" width="1080" height="${26*k}" fill="#000"/><g opacity="${k}"><text x="1050" y="${24+30*(1-k)}" text-anchor="end" font-size="22" font-weight="800" fill="#fff">${label}</text></g>`; }
+// ----- BAD PATH -----
+const LIEY=446, FLY=262;
+function heroBad(t){ const ub=UB(), l0=LD0(), l1=LD1(), d0=D0(), sm=SM(), fz=FZ();
+  let P={x:805,y:CUSH,th:0,S:1.04,seed:1,legs:{aL:-5,aR:5,sit:1},belt:{},o:{face:'neutral',lookX:2,blink:blinkAt(T,1),armL:armL(-60,-72),armR:armR(62,-74)}};
+  const o=P.o, h10=P_('h1.0'), h11=P_('h1.1'), n22=P_('n2.2');
+  if(t>=n22-0.1&&t<h10){ o.lookY=-6; o.lookX=3; o.face='neutral'; }
+  if(t>=h10&&t<ub-0.35){ const k=(t-h10); o.lookX=Math.sin(k*3.2)*6; o.face='proud'; o.mouth=envOf('hero'); }
+  if(t>=ub-0.4&&t<h11){ const k=E(t,ub-0.4,ub-0.1); o.armL=lerpA(armL(-60,-72),armL(-16,-84,-1),k); o.armR=lerpA(armR(62,-74),armR(18,-84,1),k); o.lookY=6; o.face='grin'; }
+  if(t>=ub) P.belt={open:true};
+  if(t>=h11-0.1&&t<l0+0.3){ const k=E(t,h11-0.1,h11+0.3); o.armL=lerpA(armL(-16,-84,-1),armL(-74,-196),k); o.armR=lerpA(armR(18,-84,1),armR(74,-196),k); o.face='happy'; o.mouth=envOf('hero'); }
+  if(t>=l0){ const k=E(t,l0,l1); P.th=90*k; P.x=mix(805,822,k); P.y=mix(CUSH,LIEY,k); P.legs={aL:mix(-5,-2,k),aR:mix(5,6,k),sit:1-E(k,0,0.45)};
+    const kA=E(t,l0+0.25,l1); o.armL=lerpA(armL(-74,-196),armL(-30,-98,-1),kA); o.armR=lerpA(armR(74,-196),armR(32,-94,1),kA); o.face=k<0.5?'happy':'neutral'; o.blink=k>0.7?1:o.blink; o.tilt=0; }
+  // wave off the neighbour
+  const f1e=PE('f1.0');
+  if(t>=f1e+0.05&&t<f1e+0.9&&t<d0){ const w=Math.sin((t-f1e)*16); o.armR=armR(70+w*14,-150); o.face='neutral'; o.blink=1; }
+  if(t>=l1&&t<d0){ o.blink=1; o.face=t>=P_('f1.0')-0.2&&t<f1e+0.95?'bored':'happy'; if(o.face==='happy') o.blink=1; }
+  if(t>=d0){ const kq=E(t,d0,d0+0.28); const ks=t<sm?0:E(t,sm,fz-0.05); const lift=60*kq+(LIEY-FLY-60)*ks;
+    P.y=LIEY-lift; P.th=90-12*ks+Math.sin((t-d0)*2.2)*3*ks; P.x=822-14*ks;
+    const w=Math.sin((t-d0)*5)*1;
+    o.armL=armL(-40+w*14,-206); o.armR=armR(106,-120+w*14); o.face=t<sm+0.4?'shock':'panic'; o.blink=0; o.sweat=t>sm+0.6; o.lookX=4; o.lookY=-5;
+    P.legs={aL:-18+w*10,aR:24-w*8}; }
+  return P; }
+function badState(t){ const d0=D0(), sm=SM(), fz=FZ(), ub=UB();
+  const jolt=t<d0?0:(t<d0+0.3?Math.sin(L(t,d0,d0+0.3)*Math.PI):0)+ (t>=sm? 0.55*E(t,sm,sm+0.6):0);
+  return {jolt:clamp(jolt), drop:t<d0?0:E(t,d0,d0+0.4)*30+(t>sm?E(t,sm,fz)*40:0)}; }
+function badPath(t){ let panel='', over='', shake=0;
+  const n20=P_('n2.0'), n21=P_('n2.1'), n22=P_('n2.2'), h10=P_('h1.0'), h11=P_('h1.1'), f10=P_('f1.0'), f1e=PE('f1.0'), n30=P_('n3.0'), n31=P_('n3.1'), n32=P_('n3.2'), n33=P_('n3.3'), d0=D0(), sm=SM(), fz=FZ(), ub=UB(), l0=LD0(), l1=LD1();
+  const P=heroBad(t); const BS=badState(t); JOLT=BS.jolt; DROPY=BS.drop;
+  // camera
+  const wide=[1.0,540,304], hero0=[1.16,700,292], hero=hero0, two=[1.04,600,318], drop=[1.0,560,300], fly=[1.07,620,286];
+  let K=[[n20,wide],[n22-0.2,[1.02,560,300]],[h10-0.2,[1.02,570,300]],[h10+0.4,hero],[l1+0.2,hero],[f10-0.25,two],[d0-0.1,two],[d0+0.1,drop],[sm+0.5,drop],[fz,fly]];
+  let cv=K[0][1]; for(let i=0;i<K.length-1;i++){ if(t>=K[i][0]&&t<K[i+1][0]){ const e=E(t,K[i][0],K[i+1][0]); cv=K[i][1].map((v,j)=>mix(v,K[i+1][1][j],e)); break;} if(t>=K[K.length-1][0]) cv=K[K.length-1][1]; }
+  CAM={s:cv[0],x:cv[1],y:cv[2]};
+  if(t>=d0&&t<d0+0.45) shake=10*(1-L(t,d0,d0+0.45)); else if(t>=sm) shake=1.2;
+  // neighbour state
+  let st={jolt:BS.jolt,beltGlow:t>=n32+0.05,cup:true,lid:false,nFace:'neutral',nLook:-2};
+  if(t>=n22) st.nLook=-2;
+  if(t>=h10+0.2) st.nLook=5;
+  if(t>=ub-0.1&&t<f10-0.1){ st.nFace='suspicious'; st.nLook=6; }
+  if(t>=f10-0.15&&t<d0){ st.nFace='neutral'; st.nLook=6; st.nArmR=armR(70,-120); }
+  if(t>=f1e+0.2&&t<d0){ st.nFace='bored'; st.nArmR=armR(30,-104,1); }
+  if(t>=d0){ st.nFace='shock'; st.nArmR=armR(30,-104,1); }
+  st.oAwake=t>=d0+0.15; st.oFace=t>=d0?'shock':'neutral';
+  // coffee jumps out of her cup
+  if(t>=d0){ const k=E(t,d0,d0+0.3)*0.4+(t>sm?E(t,sm,fz)*0.6:0); const cupP=[392+56,CUSH-140-BS.jolt*16]; st.coffeeBlob=blob(cupP[0]+8*k,cupP[1]-30-110*k,14+4*k,T*3); }
+  // hero
+  const lying=t>=l0;
+  st.openBelt=t>=ub; st.openK=E(t,ub,ub+0.3);
+  const hs=body(P,HERO);
+  st.hero=hs;
+  // peanut bag on his belly -> floats away
+  let bag='';
+  if(lying){ let bp=lw(P,0,-118), rot=-90+P.th*0; if(t<d0){ bp=lw(P,0,-104); bag=bagSvg(bp[0],bp[1]-26,-8); }
+    else { const k=E(t,d0,d0+0.3)*0.3+(t>sm?E(t,sm,fz)*0.7:0); const b0=lw(P,0,-104); bag=bagSvg(mix(b0[0],480,k),mix(b0[1]-26,200,k),mix(-8,200,k),1.15); } }
+  st.heroFront=bag;
+  // phone floats out of his pocket
+  if(t>=d0){ const k=E(t,d0,fz); st.heroFront+=`<g transform="translate(${mix(900,960,k)},${mix(470,300,k)}) rotate(${k*260})"><rect x="-14" y="-24" width="28" height="48" rx="6" fill="#222" stroke="${OL}" stroke-width="3"/><rect x="-10" y="-19" width="20" height="36" fill="#7FD3FF"/></g>`; }
+  st.noArm=lying?[737,873]:[];
+  panel+=cabin()+attendant()+rowsBehind({oldAwake:t>=d0})+psu(255,t>=fz-0.25,t>=fz-0.25?popS(t,fz-0.25):0)+psu(805,t<n22+0.05||t>=fz-0.25,t>=fz-0.25?popS(t,fz-0.25):0)+frontRow(st);
+  // sign OFF zoom label
+  if(t>=n22-0.05&&t<h10+0.3) over+=arrowLbl(SX(845),SY(150),'SIGN: OFF',popS(t,n22)*(1-A(t,h10,h10+0.3)),'#fff','#2a2018',true);
+  if(t>=n21-0.05&&t<n22) over+=badge(SX(250),SY(176),'☀ CLEAR SKY',{sc:popS(t,n21)*(1-A(t,n22-0.2,n22)),fs:24,bg:'#BFE4FF'});
+  // unbuckle CLICK
+  if(t>=ub-0.05&&t<ub+0.8) over+=badge(SX(805)+120,SY(CUSH-90),'CLICK',{sc:popS(t,ub)*(1-A(t,ub+0.5,ub+0.8)),fs:26,bg:'#fff',rot:-6});
+  if(t>=l1-0.2&&t<f10) over+=badge(SX(720),SY(330),'3 SEATS = 1 BED',{sc:popS(t,l1-0.2)*(1-A(t,f10-0.3,f10)),fs:24,bg:'#F6C945',rot:-3});
+  if(t>=f1e+0.6&&t<d0) over+=zzz(SX(640),SY(380),f1e,1);
+  // poll
+  if(t>=h10-0.1&&t<n30) { const pk=popS(t,h10-0.05)*(1-A(t,n30-0.35,n30-0.05)); over+=poll(735,136,0.6*pk,{fill:A(t,h10,h10+1.3)}); }
+  // no clouds / no warning
+  if(t>=n30-0.05&&t<d0+0.1){ const k=popS(t,n30)*(1-A(t,d0-0.1,d0+0.1)); over+=badge(SX(250),SY(176),'NO CLOUDS',{sc:k,fs:24,bg:'#BFE4FF'}); }
+  // drop: labels
+  if(t>=d0-0.02&&t<sm+0.6) over+=badge(330,190,'DROP!',{sc:popS(t,d0)*(1-A(t,sm+0.3,sm+0.6))*1.4,fs:44,bg:'#E5383B',fg:'#fff',rot:-4});
+  if(t>=sm) over+=slowmo(A(t,sm,sm+0.25),'SLOW-MO 0.1x');
+  if(t>=n32){ const k=popS(t,n32); over+=check(SX(392)+58,SY(CUSH-76),k); over+=badge(SX(392),SY(CUSH+44),'BELTED = STAYS',{sc:k*(1-A(t,n33,n33+0.3)),fs:22,bg:'#3FB27F',fg:'#fff'}); }
+  if(t>=n33-0.05){ const hd=lw(P,0,-236); over+=badge(SX(hd[0])+200,SY(hd[1])+70,'NO BELT',{sc:popS(t,n33),fs:26,bg:'#E5383B',fg:'#fff'}); }
+  if(t>=n32+0.6&&t<fz+0.1){ const bp=[SX(480),SY(200)]; over+=badge(bp[0]-10,bp[1]+56,'ALSO NOT BUCKLED',{sc:popS(t,n32+0.6),fs:18,bg:'#fff',rot:4}); }
+  if(t>=n33+0.25){ const hd=lw(P,0,-236); over+=arrowLbl(SX(hd[0])+10,SY(96)+6,'CEILING',popS(t,n33+0.25),'#F6C945','#2a2018',true); }
+  if(t>=fz-0.25) over+=badge(SX(295),SY(150)+40,"NOW it's ON",{sc:popS(t,fz-0.2),fs:20,bg:'#FFB547',rot:-4});
+  // HUD
+  const on=t<ub, bad=t>=d0; over+=beltWidget(t<0.05?1:popS(t,0),on,{txt:bad?'AIR: BUMPY!':'SKY: CLEAR ✓',bad});
+  return {panel,over,shake,P}; }
+// ----- PAUSE DIAGRAM -----
+function planeIcon(x,y,rot,sc){ return `<g transform="translate(${x},${y}) rotate(${rot}) scale(${sc})"><path d="M-90,0 Q-90,-18 -60,-20 L60,-20 Q96,-18 104,0 Q96,14 60,16 L-60,16 Q-90,16 -90,0Z" fill="#F4F1EC" stroke="${OL}" stroke-width="5"/><path d="M-84,-8 L-104,-50 L-80,-50 L-56,-18Z" fill="#DC273B" stroke="${OL}" stroke-width="4" stroke-linejoin="round"/><path d="M-10,4 L-44,46 L-20,46 L30,6Z" fill="#C9CED6" stroke="${OL}" stroke-width="4" stroke-linejoin="round"/>${[0,1,2,3,4,5].map(i=>`<circle cx="${-40+i*18}" cy="-6" r="4.5" fill="#7FB8E0" stroke="${OL}" stroke-width="2"/>`).join('')}<path d="M80,-12 Q92,-10 98,-2 L82,-2Z" fill="#2a3a55"/></g>`; }
+function miniSeat(x,y,belted,lift,face){ let s=`<rect x="${x-40}" y="${y-150}" width="80" height="150" rx="16" fill="#3D5A80" stroke="${OL}" stroke-width="3"/><rect x="${x-44}" y="${y-8}" width="88" height="26" rx="10" fill="#4A6A94" stroke="${OL}" stroke-width="3"/>`;
+  const P={x,y:y-6-lift,th:0,S:0.55,legs:{aL:-6+lift*0.1,aR:6-lift*0.1,sit:lift>4?0:1},belt:belted?{glow:true}:{open:true},o:{face,armL:lift>4?armL(-80,-170):armL(-60,-72),armR:lift>4?armR(80,-170):armR(62,-74),blink:0}};
+  return s+body(P,belted?NEIGH:HERO); }
+function pauseDiagram(t){ const a=P_('m1.1'), b=P_('m1.2'), c=P_('m1.3'), rw=P_('m1.4'); let s='';
+  const fade=A(t,a-0.45,a-0.05)*(1-A(t,rw-0.3,rw)); s+=`<g clip-path="url(#pdc)" opacity="${fade}">`;
+  let label='', lcol='#F6C945', lfg='#2a2018', lk=0;
+  if(t<b){ // clear sky, invisible bumpy air
+    s+=`<rect x="370" y="96" width="680" height="440" rx="24" fill="url(#winSky)" stroke="#fff" stroke-width="4"/>`;
+    s+=`<circle cx="960" cy="170" r="60" fill="#FFF7D6" opacity=".7"/><circle cx="960" cy="170" r="28" fill="#FFF3B8"/>`;
+    const k=A(t,a+0.9,a+1.4); // x-ray reveal of the bumpy air
+    for(let r=0;r<4;r++){ let d=''; for(let x=380;x<=1040;x+=20){ const yy=250+r*58+Math.sin(x/38+T*2+r)*16*(x>640&&x<860?2.4:0.6); d+=(x===380?'M':'L')+x+','+yy; } s+=`<path d="${d}" stroke="#fff" stroke-width="4" fill="none" stroke-dasharray="12 10" opacity="${0.75*k}"/>`; }
+    const cyc=((t-a)%2.2)/2.2; const px=mix(420,1000,cyc); const dip=(px>640&&px<860)?Math.sin((px-640)/220*Math.PI)*70:0;
+    s+=planeIcon(px,300+dip,(px>640&&px<750)?12:(px>=750&&px<860)?-10:0,0.85);
+    if(dip>20) s+=badge(px,300+dip-90,'BUMP!',{sc:1,fs:24,bg:'#E5383B',fg:'#fff',rot:-5});
+    s+=badge(520,150,'NO CLOUDS',{sc:popS(t,a+0.1),fs:22,bg:'#fff'});
+    s+=badge(750,500,'BUMPY AIR YOU CAN’T SEE',{sc:popS(t,a+1.0),fs:22,bg:'#141218',fg:'#fff'});
+    label='CLEAR SKY ≠ SMOOTH AIR'; lk=popS(t,a); lcol='#F6C945';
+  } else if(t<c){ // belted stays, unbelted flies
+    s+=`<rect x="370" y="96" width="680" height="440" rx="24" fill="#E7E2D8"/><rect x="370" y="96" width="680" height="70" rx="24" fill="#D2CCC1"/><path d="M370,166 L1050,166" stroke="${OL}" stroke-width="4"/>`;
+    const cyc=((t-b)%1.6)/1.6; const dp=cyc<0.15?Math.sin(cyc/0.15*Math.PI)*16:0; const lift=Math.min(1,cyc/0.55)*210*(cyc<0.85?1:1-(cyc-0.85)/0.15);
+    s+=g(`translate(0,${dp})`,miniSeat(560,500,true,0,'shock')+miniSeat(860,500,false,lift,lift>20?'panic':'neutral'));
+    s+=badge(560,560,'BELT: STAYS ✓',{sc:popS(t,b+0.2),fs:22,bg:'#3FB27F',fg:'#fff'})+badge(860,560,'NO BELT: FLIES',{sc:popS(t,b+0.5),fs:22,bg:'#E5383B',fg:'#fff'});
+    label='THE PLANE DROPS. YOU DON’T.'; lk=popS(t,b); lcol='#fff';
+  } else { // the ceiling is not soft
+    s+=`<rect x="370" y="96" width="680" height="440" rx="24" fill="#E7E2D8"/>`;
+    s+=`<rect x="370" y="96" width="680" height="120" rx="24" fill="#BFB8AC" stroke="${OL}" stroke-width="4"/>`; for(let i=0;i<12;i++) s+=`<circle cx="${400+i*56}" cy="196" r="5" fill="#8E877C"/>`;
+    s+=`<text x="710" y="166" text-anchor="middle" font-size="30" font-weight="800" fill="#4E4940" letter-spacing="3">CEILING</text>`;
+    // pillow crossed out
+    const pk=popS(t,c+0.2); s+=`<g transform="translate(600,380) scale(${pk})"><path d="M-90,-50 Q0,-74 90,-50 Q106,0 90,50 Q0,74 -90,50 Q-106,0 -90,-50Z" fill="#fff" stroke="${OL}" stroke-width="5"/><path d="M-60,-20 Q0,-34 60,-20" stroke="#D9D3CA" stroke-width="5" fill="none"/></g>`+stampX(600,380,80,popS(t,c+0.55));
+    s+=`<g transform="translate(880,390)">${[0,1,2].map(i=>`<rect x="-70" y="${-80+i*44}" width="140" height="36" rx="4" fill="#9EA3AB" stroke="${OL}" stroke-width="3"/>`).join('')}</g>`+badge(880,510,'HARD PLASTIC',{sc:popS(t,c+0.7),fs:22,bg:'#141218',fg:'#fff'});
+    label='CEILING ≠ PILLOW'; lk=popS(t,c); lcol='#E5383B'; lfg='#fff';
+  }
+  s+=badge(710,52,label,{sc:lk,fs:28,bg:lcol,fg:lfg});
+  s+=`</g>`;
+  if(t>=rw-0.25) s+=poll(705,330,0.62*popS(t,rw-0.25),{cross:A(t,rw+0.05,rw+0.4),ok:popS(t,rw+0.35)});
+  return s; }
+// ----- RIGHT MOVE -----
+function goodPath(t){ let panel='', over='', shake=0;
+  const G0=CLIP('n4').start-0.05, n41=P_('n4.1'), n41e=PE('n4.1'), n42=P_('n4.2'), n43=P_('n4.3'), gd=GD(), h30=P_('h3.0'), h31=P_('h3.1'), m20=P_('m2.0');
+  JOLT=t>=gd&&t<gd+0.5?Math.sin(L(t,gd,gd+0.5)*Math.PI):0; DROPY=t>=gd?E(t,gd,gd+0.5)*30:0;
+  const wide=[1.04,600,312], belt=[1.25,915,360];
+  let cv=wide; if(t>=n41-0.3&&t<n41e+0.4){ const e=E(t,n41-0.3,n41-0.3+0.5)*(1-E(t,n41e,n41e+0.4)); cv=wide.map((v,j)=>mix(v,belt[j],e)); }
+  CAM={s:cv[0],x:cv[1],y:cv[2]};
+  if(t>=gd&&t<gd+0.45) shake=8*(1-L(t,gd,gd+0.45));
+  const tight=E(t,n41+0.5,n41+0.9);
+  const hj=-JOLT*12;
+  const awake=t>=h30-0.05;
+  let P={x:805,y:CUSH+hj,th:0,S:1.04,seed:1,legs:{aL:-5,aR:5,sit:1},belt:{glow:t>=n41+0.4,tight},o:{face:awake?'neutral':'happy',blink:awake?blinkAt(T,1):1,tilt:awake?0:7,armL:armL(-30,-98,-1),armR:armR(32,-94,1),mid:neckPillow,lookX:0}};
+  if(t>=n41+0.3&&t<n41+0.9){ P.o.armR=armR(24,-80,1); P.o.armL=armL(-24,-80,-1); }
+  if(JOLT>0.2){ P.o.face='happy'; }
+  if(awake){ P.o.face=t<h31?'shock':'neutral'; P.o.lookX=t<h31?0:Math.sin((t-h31)*4)*6; P.o.mouth=envOf('hero'); P.o.armL=armL(-60,-72); P.o.armR=t>=h31?armR(48,-140,1):armR(62,-74); }
+  let st={packX:985,jolt:JOLT,beltGlow:t>=gd+0.3,cup:true,lid:true,nFace:JOLT>0.3?'shock':'neutral',nLook:-2,oAwake:t>=gd+0.2,oFace:'neutral'};
+  if(t>=h31) { st.nFace='bored'; st.nLook=6; }
+  st.hero=body(P,HERO);
+  // peanut bag flies up from his lap and lands on his head
+  let bag; const lap=[905,CUSH-22];
+  if(t<gd) bag=bagSvg(lap[0],lap[1],-6);
+  else { const k=L(t,gd,h30-0.1); const top=150; const y=k<0.45?mix(lap[1],top,E(k,0,0.45)):mix(top,CUSH-326,clamp((k-0.45)/0.55)**2); bag=bagSvg(mix(lap[0],796,k),y,mix(-6,380,Math.min(1,k*1.1)),1.0); }
+  st.heroFront=bag;
+  panel+=cabin()+attendant()+rowsBehind({oldAwake:t>=gd})+psu(255,t>=gd+0.4,t>=gd+0.4?popS(t,gd+0.4):0)+psu(805,t>=gd+0.4,t>=gd+0.4?popS(t,gd+0.4):0)+frontRow(st);
+  if(!awake) over+=zzz(SX(860),SY(250),G0,1);
+  if(t>=n41+0.4&&t<n41e+0.4){ const k=popS(t,n41+0.45)*(1-A(t,n41e+0.1,n41e+0.4)); const y=SY(CUSH-72); over+=`<g opacity="${k}"><path d="M${SX(735)},${y+34} L${SX(735)},${y+46} L${SX(875)},${y+46} L${SX(875)},${y+34}" stroke="#F6C945" stroke-width="7" fill="none"/></g>`+badge(SX(805),y+90,'LOW + TIGHT',{sc:k,fs:30,bg:'#F6C945'})+badge(SX(805),y-70,'CLICK',{sc:popS(t,n41+0.55)*(1-A(t,n41+1.0,n41+1.2)),fs:26,bg:'#fff',rot:-5}); }
+  if(t>=gd-0.02&&t<gd+0.9) over+=badge(330,190,'DROP!',{sc:popS(t,gd)*(1-A(t,gd+0.6,gd+0.9))*1.4,fs:42,bg:'#E5383B',fg:'#fff',rot:-4});
+  if(t>=n43) over+=badge(SX(805),SY(CUSH+48),'STILL IN SEAT ✓',{sc:popS(t,n43)*(1-A(t,m20-0.3,m20)),fs:24,bg:'#3FB27F',fg:'#fff'});
+  if(t>=n43-0.2) over+=check(SX(392)+58,SY(CUSH-76),popS(t,n43-0.2))+check(SX(805)+64,SY(CUSH-76),popS(t,n43));
+  if(t>=h30-0.12&&t<h31+0.4) over+=badge(SX(860),SY(150),'PLOP',{sc:popS(t,h30-0.1)*(1-A(t,h31,h31+0.4)),fs:24,bg:'#fff',rot:8});
+  over+=beltWidget(popS(t,G0),true,{txt:t>=gd?'AIR: BUMPY. YOU: FINE':'SKY: CLEAR ✓',bad:false});
+  return {panel,over,shake,P}; }
+// ----- PUNCHLINE: boarding pass -----
+function punch(t){ let s=''; const st=P_('m2.0')-0.1, m20=P_('m2.0'), m21=P_('m2.1'), m20e=PE('m2.0');
+  s+=`<rect width="1080" height="608" fill="url(#passBg)"/>`;
+  for(let i=0;i<6;i++){ const x=((i*230+T*30)%1400)-200; s+=`<g opacity=".5"><ellipse cx="${x}" cy="${90+i%3*170}" rx="70" ry="22" fill="#fff"/><ellipse cx="${x+40}" cy="${80+i%3*170}" rx="50" ry="22" fill="#fff"/></g>`; }
+  const k=popS(t,st+0.05); s+=`<g transform="translate(705,312) scale(${k*0.9}) rotate(-3)">`;
+  s+=`<rect x="-330" y="-180" width="660" height="360" rx="26" fill="#FFFDF8" stroke="${OL}" stroke-width="5"/><path d="M-330,-110 L330,-110 L330,-154 Q330,-180 304,-180 L-304,-180 Q-330,-180 -330,-154Z" fill="#2F4A78"/>`;
+  s+=`<text x="-300" y="-134" font-size="30" font-weight="800" fill="#fff" letter-spacing="2">BOARDING PASS</text><text x="300" y="-134" text-anchor="end" font-size="22" font-weight="800" fill="#F6C945">MR FINE AIR</text>`;
+  s+=`<path d="M170,-110 L170,180" stroke="#C9C2B6" stroke-width="3" stroke-dasharray="10 8"/>`;
+  const field=(x,y,lab,val,hl,col='#2a2018')=>`<text x="${x}" y="${y}" font-size="18" font-weight="800" fill="#8a8590">${lab}</text><text x="${x}" y="${y+40}" font-size="36" font-weight="800" fill="${col}">${val}</text>${hl?`<rect x="${x-10}" y="${y+6}" width="${val.length*24+24}" height="46" rx="10" fill="none" stroke="#E5383B" stroke-width="5" opacity="${hl}"/>`:''}`;
+  s+=field(-300,-70,'PASSENGER','YOU',0)+field(-60,-70,'FLIGHT','MF 404',0);
+  s+=field(-300,30,'FROM','SEAT 23B',0)+field(-60,30,'TO',t>=m21?'CEILING ▲':'SEAT 23B',t>=m21?popS(t,m21):0,t>=m21?'#E5383B':'#2a2018');
+  s+=field(-300,110,'CLASS','NO BELT',0);
+  for(let i=0;i<26;i++) s+=`<rect x="${200+i*4.4}" y="-80" width="${i%3?2:3.5}" height="200" fill="#2a2018" opacity="${i%5?0.9:0.5}"/>`;
+  s+=`</g>`;
+  if(t>=m20+1.1){ const kk=popS(t,m20+1.15,0.25); s+=`<g transform="translate(880,452) rotate(-10) scale(${(2-kk)*kk})" opacity="${kk}"><rect x="-150" y="-40" width="300" height="80" rx="12" fill="none" stroke="#E5383B" stroke-width="8"/><text x="0" y="16" text-anchor="middle" font-size="40" font-weight="800" fill="#E5383B">FREE UPGRADE!</text></g>`; }
+  
+  if(t<st+0.15) s+=`<rect width="1080" height="608" fill="#fff" opacity="${1-L(t,st,st+0.15)}"/>`;
+  return s; }
+// ----- TIP -----
+function tipIcon(kind){ let s='';
+  if(kind==='belt') s=`<path d="M-34,0 Q0,12 34,0" stroke="#fff" stroke-width="10" fill="none" stroke-linecap="round"/><rect x="-12" y="-6" width="24" height="18" rx="4" fill="#F6C945"/><circle cx="0" cy="-34" r="11" fill="#fff"/><path d="M0,-22 L0,-6" stroke="#fff" stroke-width="7"/>`;
+  if(kind==='sign') s=`<rect x="-34" y="-22" width="68" height="44" rx="8" fill="#6D6A66" stroke="#fff" stroke-width="3"/><circle cx="0" cy="-8" r="4" fill="#fff"/><path d="M0,-4 L0,6 M-9,2 L9,2 M-13,10 Q0,18 13,10" stroke="#fff" stroke-width="3" fill="none"/><text x="0" y="40" text-anchor="middle" font-size="16" font-weight="800" fill="#fff">OFF</text>`;
+  if(kind==='tight') s=`<path d="M-36,-6 L36,-6" stroke="#fff" stroke-width="10" stroke-linecap="round"/><path d="M-36,14 L-20,14 M36,14 L20,14" stroke="#F6C945" stroke-width="5" stroke-linecap="round"/><path d="M-20,8 L-12,14 L-20,20 M20,8 L12,14 L20,20" stroke="#F6C945" stroke-width="4" fill="none"/>`;
+  return s; }
+function tip(t){ let over=''; const q=CLIP('m3').start, p1=P_('m3.1'), e=PE('m3.1');
+  over+=badge(710,58,'ON A PLANE',{sc:popS(t,q),fs:32,bg:'#2F4A78',fg:'#fff'});
+  const tile=(x,y,ts,ic,lines,bgc,hl)=>{ if(t<ts) return ''; const k=popS(t,ts)*(hl?1.06+0.025*Math.sin(T*6):1); const fs=25; const y0=lines.length==1?10:-8;
+    return `<g transform="translate(${x},${y}) scale(${k})"><rect x="-166" y="-78" width="332" height="156" rx="20" fill="${bgc}" stroke="${hl?'#F6C945':'#fff'}" stroke-width="${hl?8:5}"/><g transform="translate(-116,0) scale(1.25)">${tipIcon(ic)}</g>${lines.map((l,i)=>`<text x="50" y="${y0+i*(fs+8)}" text-anchor="middle" font-size="${fs}" font-weight="800" fill="#fff">${l}</text>`).join('')}</g>`; };
+  over+=tile(560,230,q+0.05,'belt',['BELT ON','WHEN YOU SIT'],'#3FB27F',t<p1);
+  over+=tile(870,400,p1,'sign',['EVEN IF THE','SIGN IS OFF'],'#3E6FC0',t>=p1&&t<e+0.2);
+  
+  return over; }
+// ----- scene -----
+function scene(t){
+  let panel='', cam={s:1,x:540,y:304}, gray=false, over='', fine=null, shake=0, rot=0, scr=null;
+  const M1=CLIP('m1'), N4=CLIP('n4'), M2=CLIP('m2'), M3=CLIP('m3'), M4=CLIP('m4');
+  const pauseAt=M1.start-0.15, rwEnd=N4.start-0.05, rwStart=rwEnd-1.0, PU=P_('m2.0')-0.1;
+  const fz=FZ(), HK=P_('n2.0')-0.45;
+  if(t<HK+0.45){ // HOOK: flash-forward of the float in ultra slow-mo
+    const tt=mix(fz-1.25,fz-0.75,t/(HK+0.45)); const keep=T; T=tt; const b=badPath(tt); T=keep; panel=b.panel; cam=CAM; shake=0.8;
+    over=b.over;
+    if(t<HK){ const hd=lw(b.P,0,-236); over+=arrowLbl(SX(hd[0])+10,SY(96)+6,'CEILING',popS(t,0.25),'#F6C945','#2a2018',true); }
+    over+=`<g opacity="${A(t,0.1,0.4)}"><rect x="760" y="560" width="300" height="40" rx="8" fill="#141218" opacity=".8"/><text x="910" y="588" text-anchor="middle" font-size="22" font-weight="800" fill="#fff">FLIGHT MF 404 · NOW</text></g>`;
+    if(t>=HK){ const k=L(t,HK,HK+0.45); over+=`<rect width="1080" height="608" fill="#fff" opacity="${Math.sin(k*Math.PI)}"/>`; }
+  }
+  else if(t<pauseAt){ const tt=Math.min(t,fz); const keep=T; if(t>fz) T=fz; const b=badPath(tt); T=keep; panel=b.panel; over=b.over; cam=CAM; shake=t>fz?0:b.shake;
+    const card=HK+0.45; if(t<card+1.2){ const k=popS(t,card)*(1-A(t,card+0.9,card+1.2)); over+=`<rect x="0" y="236" width="1080" height="${136*k}" y2="0" fill="#141218" opacity="${0.8*k}" transform="translate(0,${68*(1-k)})"/>`+badge(540,304,'10 SECONDS EARLIER',{sc:k,fs:44,bg:'#F6C945'}); }
+    if(t>=fz) over+=`<rect width="1080" height="608" fill="#fff" opacity="${0.55*(1-A(t,fz,fz+0.25))}"/>`;
+    if(t>=fz+0.25) over+=badge(560,548,'BAD IDEA',{sc:popS(t,fz+0.3),bg:'#E5383B',fg:'#fff',fs:46,rot:-3}); }
+  else if(t<rwStart){
+    gray=true; const keep=T; T=fz; const b=badPath(fz); T=keep; panel=b.panel; cam=CAM;
+    over+=`<g opacity="${A(t,pauseAt,pauseAt+0.2)}"><rect x="34" y="34" width="14" height="46" fill="#141218"/><rect x="58" y="34" width="14" height="46" fill="#141218"/><text x="88" y="70" font-size="30" font-weight="800" fill="#141218" stroke="#fff" stroke-width="5" paint-order="stroke">PAUSED</text></g>`;
+    const v=P_('m1.1'), sq=P_('m1.2'), ho=P_('m1.3'), rw=P_('m1.4');
+    if(t>=v-0.45) over+=`<rect x="330" y="0" width="750" height="608" fill="#141218" opacity="${0.93*A(t,v-0.45,v-0.05)}"/>`;
+    over+=pauseDiagram(t);
+    { const pk=A(t,pauseAt,v+0.2); CAM={s:cam.s*(1+0.045*pk),x:cam.x-12*pk,y:cam.y-6*pk}; cam=CAM; }
+    const wi=A(t,pauseAt,pauseAt+0.9), fx=mix(-120,150,wi);
+    let o={x:fx,y:575,s:0.86,mouth:fineMouth(),walk:t<pauseAt+0.9?(t*2)%1:null,armL:[-8,2],armR:[40,60],handR:'remote',remoteAng:70,
+      emo:t<v?'neutral':t<sq?'curious':t<ho?'serious':t<rw?'worried':'neutral'};
+    if(t<pauseAt+1.1&&t>=pauseAt+0.9){o.armR=[70,50];o.press=true}
+    if(t>=rw){o.armR=[70,50];o.press=t>rw+0.1&&t<rw+0.5}
+    fine=o;
+  }
+  else if(t<rwEnd){
+    const k=L(t,rwStart,rwEnd); const back=mix(fz,P_('n3.0')-0.2,Math.pow(k,0.8));
+    const keep=T; T=back; const b=badPath(back); T=keep;
+    panel=b.panel; cam=CAM; gray=k<0.4;
+    over=`<g><path d="M40,40 L60,58 L40,76Z M64,40 L84,58 L64,76Z" fill="#fff" stroke="#141218" stroke-width="3" transform="rotate(180,62,58)"/><text x="100" y="70" font-size="30" font-weight="800" fill="#fff" stroke="#141218" stroke-width="5" paint-order="stroke">REWIND</text></g>`;
+    for(let i=0;i<5;i++){const yy=(i*137+t*900)%608;over+=`<rect x="0" y="${yy}" width="1080" height="${6+i%3*4}" fill="#fff" opacity=".25"/>`}
+    fine={x:150,y:575,s:0.86,armR:[70,50],handR:'remote',remoteAng:70,press:true,mouth:0,emo:'neutral'};
+  }
+  else if(t<PU){ const r=goodPath(t); panel=r.panel; over=r.over; cam=CAM; shake=r.shake;
+    fine={x:150,y:575,s:0.86,mouth:fineMouth(),emo:'neutral'};
+    if(t>=P_('h3.1')) { fine.emo='curious'; }
+  }
+  else if(t<M3.start){ scr=punch(t); cam={s:1,x:540,y:304};
+    const m20=P_('m2.0'), m21=P_('m2.1'), m21e=PE('m2.1');
+    let f={x:150,y:575,s:0.86,mouth:fineMouth(),emo:'neutral'};
+    if(t>=m20+0.4&&t<m21e+0.3){ f.armR=[120,-10]; f.handR='point'; f.emo='curious'; }
+    if(t>=m21) f.smile=true;
+    f.wink=t>m21e-0.1&&t<m21e+0.55; if(f.wink) f.smile=true;
+    fine=f;
+  }
+  else if(t<M4.start){
+    const keep=T; T=P_('h3.1')+0.6; const r=goodPath(T); T=keep; panel=r.panel; cam=CAM;
+    panel+=`<rect x="-6000" y="-3000" width="20000" height="8000" fill="#14181f" opacity=".86"/>`;
+    over+=tip(t);
+    let o={x:150,y:575,s:0.95,mouth:fineMouth(),emo:'serious'};
+    if(t>=P_('m3.1')&&t<M4.start-0.3){o.armR=[120,-10];o.handR='point'}
+    fine=o;
+  }
+  else {
+    const e0=M4.start-0.2;
+    scr=`<rect x="0" y="0" width="1080" height="608" fill="url(#cardbg)"/><g opacity="${A(t,e0,e0+0.3)}"><text x="740" y="230" text-anchor="middle" font-size="98" font-weight="800" fill="#1C1A20" letter-spacing="-2">MR FINE</text>
+      <text x="740" y="305" text-anchor="middle" font-size="42" font-weight="700" fill="#1f1b24" opacity="${A(t,e0+0.3,e0+0.6)}">Stretching out can wait.</text>
+      <g transform="translate(752,390) scale(${popS(t,P_('m4.1'))})"><text x="0" y="0" text-anchor="middle" font-size="48" font-weight="800" fill="#E86A90">YOUR LIFE CAN'T.</text></g></g>`;
+    const m=fineMouth();
+    fine={x:300,y:548,s:1.4,mouth:m,armR:t<P_('m4.1')?[150+Math.sin(t*14)*12,10]:[30,150],handR:t<P_('m4.1')?'':'thumb',wink:t>M4.start+M4.dur+0.3,emo:'neutral',smile:t>M4.start+M4.dur+0.2};
+    return {panel:'',cam:{s:1,x:540,y:304},gray:false,over:mrFine(fine),scr,shake:0,rot:0};
+  }
+  over=(fine?mrFine(fine):'')+over;
+  return {panel,cam,gray,over,shake,rot,scr};
+}
+const DEFS2=`<defs><linearGradient id="winSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3E8FD6"/><stop offset=".6" stop-color="#8CC4EC"/><stop offset="1" stop-color="#D4EAF8"/></linearGradient>
+<radialGradient id="signGlow"><stop offset="0" stop-color="#FFC56A" stop-opacity=".8"/><stop offset="1" stop-color="#FFC56A" stop-opacity="0"/></radialGradient>
+<linearGradient id="passBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6FB3E8"/><stop offset="1" stop-color="#CFE7F8"/></linearGradient>
+<clipPath id="pdc"><rect x="330" y="0" width="750" height="608"/></clipPath></defs>`;
+function render(t){
+  TREAL=t; T=t;
+  const sc=scene(T);
+  const c=sc.cam; const sh=sc.shake||0; const tr=`translate(${540+Math.sin(t*60)*sh},${304+Math.cos(t*53)*sh}) scale(${c.s}) rotate(${sc.rot||0}) translate(${-c.x},${-c.y})`;
+  let base=(sc.panel?g(tr,sc.panel):'')+(sc.scr||'');
+  if(sc.gray) base=`<g filter="url(#gray)">${base}</g><rect width="1080" height="608" fill="url(#scan)"/>`;
+  let panelInner=base+sc.over;
+  const tilt=sc.gray? -0.6:0;
+  let s=DEFS+DEFS2;
+  s+=`<rect width="1080" height="1920" fill="#08070a"/>`;
+  s+=`<g transform="translate(0,652) rotate(${tilt},540,304)"><g clip-path="url(#pc)">${panelInner}</g></g>`;
+  s+=`<rect x="160" y="474" width="760" height="172" rx="12" fill="#DC273B"/>
+      <text x="540" y="548" text-anchor="middle" font-size="50" font-weight="800" fill="#fff" letter-spacing="-1">WHAT IF YOU SKIP THE</text>
+      <text x="540" y="618" text-anchor="middle" font-size="50" font-weight="800" fill="#fff" letter-spacing="-1">SEAT BELT ON A PLANE?</text>`;
+  s+=captions(t);
+  document.getElementById('v').innerHTML=s;
+}
+window.render=render;
+</script></body></html>
