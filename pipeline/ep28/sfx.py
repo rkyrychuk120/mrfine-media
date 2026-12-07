@@ -1,0 +1,546 @@
+import numpy as np, wave, json
+sr=48000; tl=json.load(open('timeline.json')); D=tl['total']; N=int(D*sr); PH=tl['ph']
+C={c['name']:c for c in tl['clips']}
+P=lambda k:PH[k][0]
+PE=lambda k:PH[k][1]
+mus=np.zeros(N); sfx=np.zeros(N); rng=np.random.default_rng(4)
+def add(buf,t,x,g=1.0):
+    i=int(t*sr)
+    if i>=N or i<0: return
+    j=min(N,i+len(x)); buf[i:j]+=x[:j-i]*g
+def env(n,a=0.005,r=0.2):
+    t=np.arange(n)/sr; return np.minimum(1,t/a)*np.exp(-t/r)
+def note(m,dur,amp,bright=1.0):
+    n=int(dur*sr); t=np.arange(n)/sr; f=440*2**((m-69)/12)
+    return (np.sin(2*np.pi*f*t)+0.3*bright*np.sin(4*np.pi*f*t)+0.1*bright*np.sin(6*np.pi*f*t))*env(n,0.004,0.35)*amp
+def kick(t,g,f0=110):
+    n=int(0.25*sr); tt=np.arange(n)/sr; f=np.linspace(f0,45,n); add(mus,t,np.sin(2*np.pi*np.cumsum(f)/sr)*env(n,0.002,0.09)*g)
+def gymbeat(a,b,bpm=118,warp=None):
+    beat=60/bpm; t=a; i=0
+    while t<b:
+        w=1.0 if warp is None else warp(t)
+        kick(t,0.9,110*w)
+        m=[45,45,48,43][(i//4)%4]
+        add(mus,t+beat/2,note(m*1+0,beat*0.45,0.28,0.8) if w==1 else note(m-12*(1-w),beat*0.45,0.28,0.8))
+        n=int(0.02*sr); add(mus,t+beat/2,rng.standard_normal(n)*env(n,0.001,0.006)*0.12)
+        t+=beat/w; i+=1
+def pad(a,b,ch,amp):
+    n=int((b-a)*sr); t=np.arange(n)/sr; x=sum(np.sin(2*np.pi*440*2**((m-69)/12)*t) for m in ch)/len(ch)
+    w=np.minimum(1,t/0.6)*np.minimum(1,(n/sr-t)/0.6); add(mus,a,x*w*amp)
+def bounce(a,b):
+    beat=60/112; t=a; bar=0; prog=[[60,64,67],[65,69,72],[67,71,74],[60,64,67]]
+    while t<b:
+        ch=prog[bar%4]
+        for k in range(4):
+            tb=t+k*beat
+            if tb>=b: break
+            if k in (0,2): add(mus,tb,note(ch[0]-12,beat*0.9,0.32))
+            add(mus,tb+beat/2,note(ch[(k+1)%3]+12,beat/2,0.14))
+        t+=4*beat; bar+=1
+def heartbeat(a,b,g):
+    t=a
+    while t<b:
+        for off,amp in [(0,1),(0.18,0.7)]:
+            n=int(0.12*sr); tt=np.arange(n)/sr; add(mus,t+off,np.sin(2*np.pi*55*tt)*env(n,0.004,0.05)*g*amp)
+        t+=0.7
+pause0=C['m1']['start']-0.15; rwE=C['n4']['start']-0.05; rwS=rwE-1.1
+m2=C['m2']['start']
+def A_(t,a,b):
+    v=min(1,max(0,(t-a)/max(1e-6,b-a))); return v*v*(3-2*v)
+def drone(a,b,g,f=55):
+    n=int((b-a)*sr); t=np.arange(n)/sr; x=(np.sin(2*np.pi*f*t)+0.5*np.sin(2*np.pi*f*1.5*t+np.sin(2*np.pi*0.3*t))+0.3*np.sin(2*np.pi*f*2.02*t))
+    w=np.minimum(1,t/0.3)*np.minimum(1,(n/sr-t)/0.3); add(mus,a,x*w*g)
+def drums(a,b,bpm0,bpm1,g):
+    t=a; i=0
+    while t<b:
+        k=(t-a)/max(1e-6,b-a); bpm=bpm0+(bpm1-bpm0)*k; beat=60/bpm
+        kick(t,0.9*g,90)
+        if i%2: n=int(0.05*sr); add(mus,t,rng.standard_normal(n)*env(n,0.001,0.03)*0.35*g)
+        add(mus,t,note([45,45,46,44][(i//4)%4],beat*0.5,0.22*g,1.2))
+        t+=beat; i+=1
+# ep15: car stuck on the tracks. Music changes per scene: rail-rhythm tension -> cut on impact -> thinking keys (pause) -> urgent drums (right move) -> relief -> comic bounce (punchline) -> calm tip -> chime
+# --- SFX
+def hum(a,b,g):
+    n=int((b-a)*sr); t=np.arange(n)/sr; x=(np.sin(2*np.pi*120*t)*0.5+np.sin(2*np.pi*240*t)*0.2)*np.minimum(1,t/0.1)*np.minimum(1,(n/sr-t)/0.05); add(sfx,a,x*g)
+def ding(t,g=0.35):
+    n=int(1.2*sr); tt=np.arange(n)/sr; add(sfx,t,(np.sin(2*np.pi*1568*tt)+0.5*np.sin(2*np.pi*3136*tt))*env(n,0.002,0.4)*g)
+def whoosh(t,d,g):
+    n=int(d*sr); x=np.convolve(rng.standard_normal(n),np.ones(40)/40,'same'); w=np.sin(np.pi*np.arange(n)/n)**2; add(sfx,t,x*w*g)
+def boom(t,g):
+    n=int(0.6*sr); tt=np.arange(n)/sr; f=np.linspace(140,40,n)
+    add(sfx,t,(np.sin(2*np.pi*np.cumsum(f)/sr)*0.9+rng.standard_normal(n)*0.5)*env(n,0.001,0.12)*g)
+def tick(t,g=0.12):
+    n=int(0.03*sr); add(sfx,t,np.sin(2*np.pi*2000*np.arange(n)/sr)*env(n,0.001,0.01)*g)
+def blip(t):
+    n=int(0.08*sr); f=np.linspace(500,900,n); add(sfx,t,np.sin(2*np.pi*np.cumsum(f)/sr)*env(n,0.002,0.03)*0.16)
+
+def engine(a,b,g,f0=48):
+    n=int((b-a)*sr); t=np.arange(n)/sr; x=(np.sin(2*np.pi*f0*t+np.sin(2*np.pi*3*t))*0.6+np.convolve(rng.standard_normal(n),np.ones(200)/200,'same')*3)*np.minimum(1,t/0.2)*np.minimum(1,(n/sr-t)/0.2); add(sfx,a,x*g)
+def horn(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; x=(np.sign(np.sin(2*np.pi*370*tt))*0.5+np.sign(np.sin(2*np.pi*466*tt))*0.5)*np.minimum(1,tt/0.02)*np.minimum(1,(d-tt)/0.05)
+    x=np.convolve(x,np.ones(6)/6,'same'); add(sfx,t,x*g)
+def clank(t,g=0.25):
+    n=int(0.4*sr); tt=np.arange(n)/sr; add(sfx,t,(np.sin(2*np.pi*620*tt)+0.6*np.sin(2*np.pi*1340*tt)+0.4*np.sin(2*np.pi*2210*tt))*env(n,0.001,0.08)*g)
+def cough(t,g=0.5):
+    for k in range(2):
+        n=int(0.18*sr); x=np.convolve(rng.standard_normal(n),np.ones(12)/12,'same')*env(n,0.005,0.06); add(sfx,t+k*0.22,x*g)
+def growl(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; x=np.convolve(rng.standard_normal(n),np.ones(60)/60,'same')*(1+0.6*np.sin(2*np.pi*28*tt))
+    x+=0.4*np.sin(2*np.pi*(70+20*np.sin(2*np.pi*3*tt))*tt); w=np.minimum(1,tt/0.08)*np.minimum(1,(d-tt)/0.25); add(sfx,t,x*w*g)
+def step(t,g,f=70):
+    n=int(0.09*sr); tt=np.arange(n)/sr; add(sfx,t,(np.sin(2*np.pi*f*tt)+np.convolve(rng.standard_normal(n),np.ones(30)/30,'same')*2)*env(n,0.002,0.03)*g)
+def chirp(t):
+    for k in range(3):
+        n=int(0.07*sr); f=np.linspace(2800,3600,n); add(sfx,t+k*0.11,np.sin(2*np.pi*np.cumsum(f)/sr)*env(n,0.003,0.03)*0.08)
+def splash(t,g):
+    n=int(0.9*sr); x=np.convolve(rng.standard_normal(n),np.ones(5)/5,'same')*env(n,0.004,0.25); add(sfx,t,x*g)
+def gurgle(a,b,g):
+    t=a
+    while t<b:
+        n=int(0.06*sr); tt_=np.arange(n)/sr; f=300+rng.random()*500; add(sfx,t,np.sin(2*np.pi*f*tt_*(1+tt_*8))*env(n,0.003,0.02)*g); t+=0.08+rng.random()*0.18
+def click(t,g=0.4):
+    n=int(0.03*sr); add(sfx,t,rng.standard_normal(n)*env(n,0.0005,0.006)*g); clank(t+0.05,0.12)
+def zipdown(t,d,g):
+    n=int(d*sr); tt_=np.arange(n)/sr; f=np.linspace(260,140,n); add(sfx,t,np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*0.3*np.sin(np.pi*tt_/d)*g)
+def screech(a,b,g):
+    n=int((b-a)*sr); tt_=np.arange(n)/sr; x=rng.standard_normal(n); x=x-np.convolve(x,np.ones(6)/6,'same')
+    x+=0.5*np.sin(2*np.pi*(1900+300*np.sin(2*np.pi*5*tt_))*tt_)
+    w=np.minimum(1,tt_/0.08)*np.minimum(1,(b-a-tt_)/0.2); add(sfx,a,x*w*g)
+def flaps(a,b,g,p0=0.09,p1=0.16):
+    t=a
+    while t<b:
+        k=(t-a)/max(1e-6,b-a); n=int(0.05*sr); tt_=np.arange(n)/sr
+        add(sfx,t,(np.sin(2*np.pi*90*tt_)+rng.standard_normal(n)*0.4)*env(n,0.001,0.02)*g)
+        t+=p0+(p1-p0)*k
+def shutter(t,g=0.45):
+    n=int(0.04*sr); add(sfx,t,rng.standard_normal(n)*env(n,0.0005,0.008)*g); add(sfx,t+0.07,rng.standard_normal(n)*env(n,0.0005,0.01)*g*0.7)
+def grunt(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; x=np.convolve(rng.standard_normal(n),np.ones(80)/80,'same')*6*(1+0.5*np.sin(2*np.pi*22*tt))+0.5*np.sin(2*np.pi*(85-20*tt/d)*tt)
+    add(sfx,t,x*np.minimum(1,tt/0.05)*np.minimum(1,(d-tt)/0.15)*g)
+def crackle(a,b,g,dens=30):
+    t=a
+    while t<b:
+        n=int(0.012*sr); add(sfx,t,rng.standard_normal(n)*env(n,0.0005,0.003)*g*(0.5+rng.random()))
+        t+=rng.exponential(1/dens)
+def roarF(a,b,g,f=1.0):
+    n=int((b-a)*sr); tt=np.arange(n)/sr; x=np.convolve(rng.standard_normal(n),np.ones(int(40/f))/int(40/f),'same')*(0.7+0.3*np.sin(2*np.pi*3*tt))
+    w=np.minimum(1,tt/0.15)*np.minimum(1,(n/sr-tt)/0.2); add(sfx,a,x*w*g)
+def whoomph(t,g):
+    n=int(1.2*sr); tt=np.arange(n)/sr; f=np.linspace(90,35,n); x=np.sin(2*np.pi*np.cumsum(f)/sr)*0.9+np.convolve(rng.standard_normal(n),np.ones(25)/25,'same')*3
+    add(sfx,t,x*np.minimum(1,tt/0.03)*np.exp(-tt/0.45)*g)
+def beep(t,g=0.06):
+    n=int(0.09*sr); tt=np.arange(n)/sr; add(sfx,t,np.sign(np.sin(2*np.pi*3100*tt))*np.minimum(1,tt/0.005)*np.minimum(1,(0.09-tt)/0.005)*g)
+def sizzle(a,b,g):
+    n=int((b-a)*sr); x=rng.standard_normal(n); x=x-np.convolve(x,np.ones(4)/4,'same'); tt=np.arange(n)/sr
+    add(sfx,a,x*(0.6+0.4*np.sin(2*np.pi*7*tt))*np.minimum(1,tt/0.1)*np.minimum(1,(n/sr-tt)/0.1)*g)
+def hissOut(t,d,g):
+    n=int(d*sr); x=rng.standard_normal(n); x=x-np.convolve(x,np.ones(3)/3,'same'); tt=np.arange(n)/sr; add(sfx,t,x*np.exp(-tt/(d*0.4))*g)
+def scrape(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; x=np.convolve(rng.standard_normal(n),np.ones(3)/3,'same')*(0.5+0.5*np.sin(2*np.pi*45*tt))+0.2*np.sin(2*np.pi*(900+300*tt/d)*tt)
+    add(sfx,t,x*np.sin(np.pi*tt/d)*g)
+def doorbell(t):
+    for m_,o in [(76,0),(72,0.45)]: add(sfx,t+o,note(m_,1.0,0.22,0.3))
+def pop(t,g=0.18):
+    n=int(0.06*sr); f=np.linspace(300,900,n); add(sfx,t,np.sin(2*np.pi*np.cumsum(f)/sr)*env(n,0.002,0.02)*g)
+
+def pluck(t,m,g=0.2,d=0.35):
+    n=int(d*sr); tt=np.arange(n)/sr; f=440*2**((m-69)/12)
+    x=(np.sin(2*np.pi*f*tt)+0.4*np.sin(4*np.pi*f*tt)+0.15*np.sin(6*np.pi*f*tt))*env(n,0.002,d*0.25); add(mus,t,x*g)
+def pulse(a,b,bpm0,bpm1,g,root=45):
+    t=a; i=0
+    while t<b:
+        k=(t-a)/max(1e-6,b-a); beat=60/(bpm0+(bpm1-bpm0)*k)
+        add(mus,t,note(root+[0,0,3,0,1,0,3,5][i%8],beat*0.4,0.2*g,1.3))
+        if i%2==0: kick(t,0.55*g,80)
+        n=int(0.015*sr); add(mus,t+beat/2,rng.standard_normal(n)*env(n,0.001,0.005)*0.08*g)
+        t+=beat/2; i+=1
+def keys(a,b,g=1):
+    prog=[[57,60,64],[53,57,60],[55,59,62],[52,55,59]]; beat=60/88; t=a; i=0
+    while t<b:
+        ch=prog[(i//4)%4]; pluck(t,ch[i%3]+12,0.16*g,0.6)
+        if i%4==0: add(mus,t,note(ch[0]-12,beat*3.5,0.16*g,0.5))
+        t+=beat; i+=1
+def groove(a,b,g=1,bpm=104):
+    prog=[[60,64,67],[57,60,64],[65,69,72],[67,71,74]]; beat=60/bpm; t=a; i=0
+    while t<b:
+        ch=prog[(i//4)%4]
+        if i%2==0: kick(t,0.5*g,90); add(mus,t,note(ch[0]-12,beat*0.8,0.26*g))
+        else: n=int(0.03*sr); add(mus,t,rng.standard_normal(n)*env(n,0.001,0.015)*0.12*g)
+        pluck(t+beat/2,ch[(i+1)%3]+12,0.12*g,0.3)
+        t+=beat; i+=1
+def mbox(t,m,g=0.16,detune=0.0):
+    n=int(1.1*sr); tt=np.arange(n)/sr; f=440*2**((m-69+detune)/12)
+    x=(np.sin(2*np.pi*f*tt)+0.45*np.sin(2*np.pi*f*2.01*tt)+0.25*np.sin(2*np.pi*f*3.98*tt)+0.1*np.sin(2*np.pi*f*6.3*tt))*env(n,0.002,0.28)
+    add(mus,t,x*g)
+MEL=[76,74,72,74,76,76,76,None,74,74,74,None,76,79,79,None,76,74,72,74,76,76,76,76,74,74,76,74,72,None,None,None]
+BASS=[48,55,52,55]
+def lullaby(a,b,bpm=96,g=1.0,det=None,slow=None):
+    t=a; i=0
+    while t<b:
+        beat=60/bpm; k=(t-a)/max(1e-6,b-a)
+        d=det(t) if det else 0.0
+        m=MEL[i%len(MEL)]
+        if m: mbox(t,m,0.13*g,d)
+        if i%4==0: mbox(t,BASS[(i//4)%4],0.10*g,d)
+        if i%4==2: mbox(t,BASS[(i//4)%4]+7,0.06*g,d)
+        t+=beat*(slow(t) if slow else 1); i+=1
+def sniff(t,g=0.25):
+    for k in range(2):
+        n=int(0.16*sr); tt=np.arange(n)/sr; x=rng.standard_normal(n); x=x-np.convolve(x,np.ones(8)/8,'same')
+        add(sfx,t+k*0.2,x*np.sin(np.pi*tt/0.16)*g)
+def tapeRip(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; x=rng.standard_normal(n)*(0.6+0.4*np.sign(np.sin(2*np.pi*(60+120*tt/d)*tt)))
+    x=x-np.convolve(x,np.ones(3)/3,'same'); add(sfx,t,x*np.minimum(1,tt/0.01)*np.minimum(1,(d-tt)/0.03)*g)
+def rustle(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; x=np.convolve(rng.standard_normal(n),np.ones(14)/14,'same')*(0.6+0.4*np.sin(2*np.pi*7*tt))
+    add(sfx,t,x*np.sin(np.pi*tt/d)*g)
+def nasal(t,d,g,f=900):  # blocked-nose breath with a thin whistle
+    n=int(d*sr); tt=np.arange(n)/sr; x=rng.standard_normal(n); x=x-np.convolve(x,np.ones(5)/5,'same')
+    x=x*0.6+0.25*np.sin(2*np.pi*(f+80*np.sin(2*np.pi*3*tt))*tt)
+    add(sfx,t,x*np.sin(np.pi*tt/d)**2*g)
+def mmph(t,g):
+    n=int(0.28*sr); tt=np.arange(n)/sr; f=140+60*np.sin(np.pi*tt/0.28)
+    x=np.sin(2*np.pi*np.cumsum(f)/sr)+0.4*np.sin(4*np.pi*np.cumsum(f)/sr); x=np.convolve(x,np.ones(30)/30,'same')
+    add(sfx,t,x*np.sin(np.pi*tt/0.28)*g)
+def sting(t,g):
+    for m_ in (57,58,63,64): add(mus,t,note(m_,1.2,0.25*g,1.6))
+    boom(t,0.25*g)
+def honk(t,g):
+    n=int(0.45*sr); tt=np.arange(n)/sr; f=230-40*tt
+    x=np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*0.5+np.convolve(rng.standard_normal(n),np.ones(4)/4,'same')*0.5
+    x=np.convolve(x,np.ones(8)/8,'same'); add(sfx,t,x*np.minimum(1,tt/0.02)*np.minimum(1,(0.45-tt)/0.1)*g)
+def gulp(t,g):
+    n=int(0.12*sr); tt=np.arange(n)/sr; f=np.linspace(260,120,n); add(sfx,t,np.sin(2*np.pi*np.cumsum(f)/sr)*env(n,0.004,0.04)*g)
+def thunk(t,g):
+    n=int(0.2*sr); tt=np.arange(n)/sr; add(sfx,t,(np.sin(2*np.pi*180*tt)+0.6*np.sin(2*np.pi*420*tt)+np.convolve(rng.standard_normal(n),np.ones(10)/10,'same')*2)*env(n,0.001,0.05)*g)
+def snore(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; x=np.convolve(rng.standard_normal(n),np.ones(50)/50,'same')*7*(0.55+0.45*np.sign(np.sin(2*np.pi*34*tt)))
+    x+=0.35*np.sin(2*np.pi*(80+15*tt/d)*tt); add(sfx,t,x*np.sin(np.pi*tt/d)**1.5*g)
+def birds(a,b,g):
+    t=a
+    while t<b:
+        for k in range(rng.integers(2,4)):
+            n=int(0.06*sr); f=np.linspace(3200+rng.random()*800,4200+rng.random()*600,n); add(sfx,t+k*0.09,np.sin(2*np.pi*np.cumsum(f)/sr)*env(n,0.003,0.025)*g)
+        t+=0.5+rng.random()*0.6
+def alarm(t,g):
+    for k in range(3):
+        for j in range(2): beep(t+k*0.35+j*0.11,g)
+def folk(a,b,g=1.0,bpm=100):
+    prog=[[55,59,62],[60,64,67],[57,60,64],[62,66,69]]; beat=60/bpm; t=a; i=0
+    while t<b:
+        ch=prog[(i//8)%4]
+        if i%4==0: add(mus,t,note(ch[0]-12,beat*1.8,0.22*g,0.6))
+        if i%4==2: add(mus,t,note(ch[0]-5,beat*1.2,0.12*g,0.6))
+        pluck(t,ch[i%3]+12,0.13*g,0.45)
+        if i%2==1: pluck(t,ch[(i+1)%3]+24,0.05*g,0.25)
+        if i%8==7: n=int(0.03*sr); add(mus,t,rng.standard_normal(n)*env(n,0.001,0.012)*0.07*g)
+        t+=beat/2; i+=1
+def sneaky(a,b,g=1.0,bpm=126):
+    seq=[45,None,48,None,50,None,48,51,45,None,48,None,52,51,50,None]; beat=60/bpm; t=a; i=0
+    while t<b:
+        m=seq[i%16]
+        if m: pluck(t,m,0.24*g,0.22); pluck(t,m+12,0.06*g,0.15)
+        if i%4==0: kick(t,0.25*g,70)
+        t+=beat/2; i+=1
+def sadbox(a,b,g=1.0):
+    mel=[69,67,65,64,65,None,62,None,64,65,64,62,60,None,None,None]; beat=60/72; t=a; i=0
+    while t<b:
+        m=mel[i%16]
+        if m: mbox(t,m,0.12*g,-0.3)
+        if i%4==0: mbox(t,[50,46,48,45][(i//4)%4],0.09*g,-0.3)
+        t+=beat/2; i+=1
+def aww(t,g=0.12,f0=880,f1=620,d=0.7):
+    n=int(d*sr); tt=np.arange(n)/sr; f=np.linspace(f0,f1,n)*(1+0.012*np.sin(2*np.pi*6*tt))
+    x=np.sin(2*np.pi*np.cumsum(f)/sr)+0.3*np.sin(4*np.pi*np.cumsum(f)/sr); add(mus,t,x*np.minimum(1,tt/0.08)*np.minimum(1,(d-tt)/0.25)*g)
+def whimper(t,g=0.1,d=0.55):
+    n=int(d*sr); tt=np.arange(n)/sr; f=980-380*(tt/d)+40*np.sin(2*np.pi*9*tt)
+    x=np.sin(2*np.pi*np.cumsum(f)/sr)+0.25*np.sin(4*np.pi*np.cumsum(f)/sr)+np.convolve(rng.standard_normal(n),np.ones(6)/6,'same')*0.15
+    add(sfx,t,x*np.sin(np.pi*tt/d)**1.5*g)
+def chomp(t,g=0.2):
+    n=int(0.07*sr); x=np.convolve(rng.standard_normal(n),np.ones(3)/3,'same')*env(n,0.001,0.02); add(sfx,t,x*g); add(sfx,t+0.02,note(50,0.08,0.3*g,0.2)[:int(0.06*sr)])
+def crunch(a,b,g=0.18):
+    t=a
+    while t<b: chomp(t,g*(0.7+0.5*rng.random())); t+=0.13+rng.random()*0.06
+def paws(a,b,g=0.08,stepd=0.2):
+    t=a
+    while t<b: tick(t,g); tick(t+0.05,g*0.7); t+=stepd
+def snap(t,g=0.3):
+    n=int(0.04*sr); add(sfx,t,rng.standard_normal(n)*env(n,0.0005,0.006)*g); clank(t+0.01,0.06)
+def woof(t,g=0.18):
+    n=int(0.16*sr); tt=np.arange(n)/sr; f=np.linspace(420,260,n)
+    x=np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*0.4+np.convolve(rng.standard_normal(n),np.ones(10)/10,'same')*2
+    x=np.convolve(x,np.ones(14)/14,'same'); add(sfx,t,x*np.minimum(1,tt/0.01)*np.exp(-tt/0.07)*g)
+def printer(a,b,g=0.08):
+    t=a
+    while t<b: tick(t,g); n=int(0.03*sr); add(sfx,t+0.015,rng.standard_normal(n)*env(n,0.001,0.01)*g*0.6); t+=0.045
+def kaching(t,g=0.2):
+    for m_,o in [(84,0),(88,0.07),(91,0.14)]: add(sfx,t+o,note(m_,0.6,g,1.4))
+    for k_ in range(6): n=int(0.03*sr); add(sfx,t+0.2+k_*0.05,np.sin(2*np.pi*(3000+rng.random()*1500)*np.arange(n)/sr)*env(n,0.001,0.02)*g*0.5)
+def plod(a,b,g=1.0):
+    seq=[45,None,40,None,45,None,40,None,44,None,40,None,45,47,48,None]; beat=60/92; t=a; i=0
+    while t<b:
+        m=seq[i%16]
+        if m: add(mus,t,note(m,beat*0.5,0.24*g,1.1));
+        if i%2==0: pluck(t+beat/2,[64,67,63,67][(i//4)%4],0.08*g,0.2)
+        t+=beat/2; i+=1
+def lp(x,k): return np.convolve(x,np.ones(k)/k,'same')
+def tink(t,g=0.12,f=2350):
+    n=int(0.5*sr); tt=np.arange(n)/sr; add(sfx,t,(np.sin(2*np.pi*f*tt)+0.6*np.sin(2*np.pi*f*1.58*tt)+0.3*np.sin(2*np.pi*f*2.38*tt))*env(n,0.0008,0.07)*g)
+def roll(a,b,g):
+    t=a
+    while t<b:
+        k=(t-a)/max(1e-6,b-a); n=int(0.12*sr); tt=np.arange(n)/sr
+        add(mus,t,np.sin(2*np.pi*(70+10*rng.random())*tt)*env(n,0.002,0.06)*g*(0.3+0.7*k)); t+=0.055
+def swell(a,d,g):
+    n=int(d*sr); x=rng.standard_normal(n); x=x-lp(x,3); tt=np.arange(n)/sr; add(sfx,a,x*(tt/d)**2.5*g)
+def thud(t,g):
+    n=int(0.35*sr); tt=np.arange(n)/sr; f=np.linspace(120,50,n); add(sfx,t,(np.sin(2*np.pi*np.cumsum(f)/sr)+lp(rng.standard_normal(n),6)*0.6)*env(n,0.001,0.07)*g)
+def knock(t,g=0.2):
+    n=int(0.09*sr); tt=np.arange(n)/sr; add(sfx,t,(np.sin(2*np.pi*190*tt)+0.6*np.sin(2*np.pi*420*tt)+lp(rng.standard_normal(n),8)*1.5)*env(n,0.0005,0.025)*g)
+def buzz(t,g=0.12):
+    n=int(0.45*sr); tt=np.arange(n)/sr; x=np.sign(np.sin(2*np.pi*110*tt))*0.6+np.sign(np.sin(2*np.pi*116*tt))*0.4; add(sfx,t,lp(x,6)*np.minimum(1,(0.45-tt)/0.05)*g)
+def slide(t,d,f0,f1,g,buf=None):
+    n=int(d*sr); tt=np.arange(n)/sr; f=np.linspace(f0,f1,n)*(1+0.01*np.sin(2*np.pi*6*tt)); add(sfx if buf is None else buf,t,(np.sin(2*np.pi*np.cumsum(f)/sr)+0.2*np.sin(4*np.pi*np.cumsum(f)/sr))*np.minimum(1,tt/0.03)*np.minimum(1,(d-tt)/0.08)*g)
+def snore(t,g=0.05):
+    n=int(0.7*sr); tt=np.arange(n)/sr; f=80+20*np.sin(np.pi*tt/0.7); x=np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*0.4+lp(rng.standard_normal(n),12)*1.4; add(sfx,t,lp(x,10)*np.sin(np.pi*tt/0.7)**2*g)
+def tape(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; f=np.linspace(2400,300,n); add(sfx,t,(np.sin(2*np.pi*np.cumsum(f)/sr)*0.6+lp(rng.standard_normal(n),4)*0.5)*np.sin(np.pi*tt/d)*g)
+def step(t,g=0.06):
+    n=int(0.07*sr); tt=np.arange(n)/sr; add(sfx,t,(np.sin(2*np.pi*95*tt)+lp(rng.standard_normal(n),10)*1.2)*env(n,0.001,0.02)*g)
+def plugin(t,g=0.25):  # plastic plug click
+    for o,f in [(0,2100),(0.035,1500)]:
+        n=int(0.03*sr); tt=np.arange(n)/sr; add(sfx,t+o,(np.sin(2*np.pi*f*tt)+rng.standard_normal(n)*0.5)*env(n,0.0005,0.006)*g)
+def chargeUp(t,g=0.1):  # 'charging started' beep-boop up
+    for m_,o in [(76,0),(83,0.11)]: n=int(0.14*sr); tt=np.arange(n)/sr; f=440*2**((m_-69)/12); add(sfx,t+o,np.sin(2*np.pi*f*tt)*env(n,0.004,0.06)*g)
+def fullChime(t,g=0.12):
+    for m_,o in [(79,0),(84,0.12),(88,0.24)]: n=int(0.5*sr); tt=np.arange(n)/sr; f=440*2**((m_-69)/12); add(sfx,t+o,(np.sin(2*np.pi*f*tt)+0.2*np.sin(4*np.pi*f*tt))*env(n,0.003,0.15)*g)
+def notifPing(t,g=0.14,low=False):
+    seq=[(74,0),(69,0.13)] if low else [(81,0),(88,0.1)]
+    for m_,o in seq: n=int(0.4*sr); tt=np.arange(n)/sr; f=440*2**((m_-69)/12); add(sfx,t+o,(np.sin(2*np.pi*f*tt)+0.3*np.sin(2*np.pi*f*2.01*tt))*env(n,0.002,0.12)*g)
+def hissing(a,b,g):  # battery venting: hiss with bursts
+    n=int((b-a)*sr); tt=np.arange(n)/sr; x=rng.standard_normal(n); x=x-lp(x,2); am=(0.6+0.4*np.abs(np.sin(2*np.pi*1.7*tt)))*(0.7+0.3*rng.random())
+    add(sfx,a,x*am*np.minimum(1,tt/0.08)*np.minimum(1,(n/sr-tt)/0.3)*g)
+def crack(a,b,g,dens=14):
+    t=a
+    while t<b:
+        n=int(0.012*sr); x=rng.standard_normal(n); add(sfx,t,(x-lp(x,2))*env(n,0.0003,0.003)*g*(0.4+0.6*rng.random())); t+=rng.exponential(1/dens)
+def alarmBeeps(a,b,g=0.05):  # smoke alarm: 3 beeps, pause
+    t=a
+    while t<b:
+        for k in range(3):
+            if t+k*0.55<b: n=int(0.38*sr); tt=np.arange(n)/sr; add(sfx,t+k*0.55,np.sign(np.sin(2*np.pi*3150*tt))*0.5*np.minimum(1,tt/0.005)*np.minimum(1,(0.38-tt)/0.005)*g)
+        t+=2.2
+def heatHum(a,b,g):  # electrical hum that rises in pitch (heat) - short, swelling, not constant
+    n=int((b-a)*sr); tt=np.arange(n)/sr; f=100+60*(tt/(b-a)); x=np.sin(2*np.pi*np.cumsum(f)/sr)+0.4*np.sin(4*np.pi*np.cumsum(f)/sr)
+    add(sfx,a,x*(tt/(b-a))**1.5*np.minimum(1,(n/sr-tt)/0.2)*g)
+def clockWhirr(t,d,g):
+    tt=t; k=0
+    while tt<t+d: n=int(0.02*sr); x=np.arange(n)/sr; add(sfx,tt,np.sin(2*np.pi*2600*x)*env(n,0.0005,0.004)*g); tt+=0.05-0.035*min(1,(tt-t)/d*2)*(1 if (tt-t)<d*0.7 else 0.3)
+def sneaky(a,b,g=1.0,bpm=104):  # light quirky pizzicato (minor)
+    beat=60/bpm; t=a; i=0; line=[57,None,60,None,64,63,None,60,57,None,55,None,57,60,62,None]
+    while t<b-0.05:
+        m_=line[i%len(line)]
+        if m_: pluck(t,m_,0.11*g,0.28)
+        if i%4==0: add(mus,t,note(45,beat*0.9,0.12*g,0.4))
+        if i%4==2: n=int(0.02*sr); add(mus,t,rng.standard_normal(n)*env(n,0.001,0.006)*0.05*g)
+        t+=beat/2; i+=1
+def warm(a,b,g=1.0,bpm=92):  # cozy evening: soft guitar-ish plucks + bass + brush
+    prog=[[60,64,67,72],[57,60,64,69],[53,57,60,65],[55,59,62,67]]; beat=60/bpm; t=a; i=0
+    while t<b-0.05:
+        ch=prog[(i//8)%4]; st=i%8
+        pluck(t,ch[[0,2,1,3,2,1,3,2][st]]+12,0.085*g,0.5)
+        if st in (0,4): add(mus,t,note(ch[0]-12,beat*1.6,0.14*g,0.5))
+        if st in (2,6): n=int(0.05*sr); add(mus,t,lp(rng.standard_normal(n),3)*env(n,0.004,0.02)*0.05*g)
+        t+=beat/2; i+=1
+def lowdrone(a,b,g,f=49):  # tense low swell (fades in/out, not constant)
+    n=int((b-a)*sr); tt=np.arange(n)/sr; x=np.sin(2*np.pi*f*tt)+0.5*np.sin(2*np.pi*f*1.5*tt*(1+0.002*np.sin(2*np.pi*0.3*tt)))
+    add(mus,a,x*np.minimum(1,tt/1.2)*np.minimum(1,(n/sr-tt)/0.3)*g)
+def accord(t,ch,d,g):  # accordion-like reedy chord
+    n=int(d*sr); tt=np.arange(n)/sr; x=0
+    for m_ in ch:
+        f=440*2**((m_-69)/12); x=x+np.sign(np.sin(2*np.pi*f*tt))*0.35+np.sin(2*np.pi*f*1.003*tt)*0.5
+    x=lp(x/len(ch),5)*np.minimum(1,tt/0.03)*np.minimum(1,(d-tt)/0.06)*(1+0.08*np.sin(2*np.pi*5.5*tt)); add(mus,t,x*g)
+def glock(t,m_,g=0.08):
+    n=int(0.9*sr); tt=np.arange(n)/sr; f=440*2**((m_-69)/12); add(mus,t,(np.sin(2*np.pi*f*tt)+0.3*np.sin(2*np.pi*f*2.76*tt))*env(n,0.001,0.25)*g)
+def alpine(a,b,g=1.0,bpm=150):  # 3/4 oom-pah-pah
+    prog=[[60,64,67],[60,64,67],[55,59,62],[55,59,62],[53,57,60],[55,59,62],[60,64,67],[55,59,62]]; mel=[76,79,76,72,74,77,74,71,72,76,79,84,83,79,77,74]
+    beat=60/bpm; t=a; i=0
+    while t<b-0.05:
+        bar=i//3; ch=prog[bar%8]; st=i%3
+        if st==0: add(mus,t,note(ch[0]-12,beat*0.8,0.22*g,0.6))
+        else: accord(t,ch,beat*0.55,0.05*g)
+        if st==0 or (st==2 and bar%2==1): glock(t,mel[(bar*2+(st>0))%16],0.07*g)
+        t+=beat; i+=1
+def swoosh(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; x=rng.standard_normal(n); x=lp(x,3)-lp(x,30); add(sfx,t,x*np.sin(np.pi*tt/d)**1.5*g)
+def creak(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; f=180+60*np.sin(2*np.pi*1.3*tt); x=np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*(0.5+0.5*np.sin(2*np.pi*31*tt)); add(sfx,t,lp(x,8)*np.sin(np.pi*tt/d)*g)
+def snowcrack(t,g):
+    for k_ in range(5):
+        n=int(0.03*sr); x=rng.standard_normal(n); add(sfx,t+k_*0.06+rng.random()*0.03,(x-lp(x,2))*env(n,0.0005,0.008)*g*(0.6+0.4*rng.random()))
+def whump(t,g):
+    n=int(0.6*sr); tt=np.arange(n)/sr; f=np.linspace(90,38,n); x=np.sin(2*np.pi*np.cumsum(f)/sr)+lp(rng.standard_normal(n),20)*1.5
+    add(sfx,t,x*env(n,0.004,0.16)*g)
+def fanfare(t,g=0.1):
+    for m_,o,d in [(67,0,0.15),(72,0.15,0.15),(76,0.3,0.15),(79,0.45,0.6)]:
+        n=int(d*sr); tt=np.arange(n)/sr; f=440*2**((m_-69)/12); x=np.sign(np.sin(2*np.pi*f*tt))*0.4+np.sin(2*np.pi*f*tt)
+        add(mus,t+o,lp(x,4)*np.minimum(1,tt/0.02)*np.minimum(1,(d-tt)/0.04)*g)
+def wah(t,g=0.08):
+    for k_,(f0,f1) in enumerate([(392,370),(370,349),(349,330),(330,262)]):
+        d=0.32 if k_<3 else 0.8; n=int(d*sr); tt=np.arange(n)/sr; f=np.linspace(f0,f1,n)*(1+0.012*np.sin(2*np.pi*6*tt)); x=np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*0.5+np.sin(2*np.pi*np.cumsum(f)/sr)
+        add(sfx,t+k_*0.33,lp(x,10)*np.minimum(1,tt/0.03)*np.minimum(1,(d-tt)/0.06)*g)
+def scanhum(a,b,g):
+    n=int((b-a)*sr); tt=np.arange(n)/sr; x=np.sin(2*np.pi*640*tt+3*np.sin(2*np.pi*4*tt))*0.5+np.sin(2*np.pi*1280*tt)*0.2; add(sfx,a,x*np.minimum(1,tt/0.1)*np.minimum(1,(n/sr-tt)/0.2)*g)
+def wind(a,b,g):  # gusts (not constant)
+    n=int((b-a)*sr); tt=np.arange(n)/sr; x=lp(rng.standard_normal(n),40); am=0.3+0.7*np.clip(np.sin(2*np.pi*0.18*tt+1)*0.5+0.5,0,1)**2
+    add(sfx,a,x*am*np.minimum(1,tt/1.0)*np.minimum(1,(n/sr-tt)/1.0)*g)
+def squish(t,g=0.12):
+    n=int(0.25*sr); tt=np.arange(n)/sr; f=np.linspace(300,140,n); add(sfx,t,(np.sin(2*np.pi*np.cumsum(f)/sr)+lp(rng.standard_normal(n),6)*0.6)*np.sin(np.pi*tt/0.25)*g)
+def lowpiano(t,m_,g=0.2):
+    n=int(2.2*sr); tt=np.arange(n)/sr; f=440*2**((m_-69)/12); add(mus,t,(np.sin(2*np.pi*f*tt)+0.5*np.sin(4*np.pi*f*tt)+0.2*np.sin(6*np.pi*f*tt))*env(n,0.003,0.7)*g)
+# ===== ep27: dry Christmas tree. Music per scene:
+def scratch(t,g=0.12):
+    n=int(0.35*sr); tt=np.arange(n)/sr; f=900*(1-np.sin(np.pi*tt/0.35)*0.7); x=np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*0.3+rng.standard_normal(n)*0.4; add(sfx,t,lp(x,3)*np.sin(np.pi*tt/0.35)*g)
+def tada(t,g=0.1):
+    for m_,o,d in [(72,0,0.12),(76,0.12,0.12),(79,0.24,0.6)]:
+        n=int(d*sr); tt=np.arange(n)/sr; f=440*2**((m_-69)/12); add(mus,t+o,(np.sin(2*np.pi*f*tt)+0.4*np.sin(4*np.pi*f*tt)+0.3*np.sign(np.sin(2*np.pi*f*tt)))*np.minimum(1,tt/0.01)*np.minimum(1,(d-tt)/0.05)*g)
+    for k_ in range(3): bells(t+0.24+k_*0.08,0.05)
+def bells(t,g=0.05):  # sleigh-bell shake
+    for k_ in range(6):
+        n=int(0.06*sr); tt=np.arange(n)/sr; x=rng.standard_normal(n); x=x-lp(x,2); f=5200+rng.random()*1800
+        add(mus,t+k_*0.012,(x*0.5+np.sin(2*np.pi*f*tt))*env(n,0.0005,0.02)*g*(0.6+0.4*rng.random()))
+# ===== ep28: dog on a frozen lake. Music per scene:
+# hook: cold wind gusts + sparse winter glockenspiel over a low uneasy pulse; dog barks + duck quacks; ice crack 'zing' on 'cracking'
+# bad path: hero's shout, crunchy run, pulse speeds up with pizzicato; ice groans; cracks on 'feel the difference'
+# twist (dog runs back): comic bouncy pizzicato + quick paws + hop thud + shake; 'Now YOU...': music drops to low drone + heartbeat; barks; CRACK + boom -> FREEZE sting + silence
+# pause: thinking keys + diagram whooshes, buzzer on X, ding on checks, creak/crack on the slab, phone pings -> rewind tape
+# right move: warm winter folk + glock, happy paws, treat crunch, lead click, happy woof; punchline: chiptune fighting-game loop, VS hit, HP drain blips, K.O. hit + fanfare + wah; tip calm keys; end chime
+def zing(t,g=0.12,f0=2600,f1=380,d=0.35):  # the 'pew' of ice cracking
+    n=int(d*sr); tt=np.arange(n)/sr; f=f0*(f1/f0)**(tt/d); add(sfx,t,np.sin(2*np.pi*np.cumsum(f)/sr)*env(n,0.0008,d*0.3)*g)
+def icecrack(t,g=0.2,big=False):
+    for k_ in range(6 if big else 3):
+        n=int(0.02*sr); x=rng.standard_normal(n); add(sfx,t+k_*0.025+rng.random()*0.015,(x-lp(x,2))*env(n,0.0003,0.005)*g*(0.6+0.4*rng.random()))
+    zing(t+0.01,g*0.55,2800 if not big else 2200,420 if not big else 160,0.45 if big else 0.3)
+    if big: boom(t,g*1.2); thud(t+0.02,g*0.8)
+def groan(t,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; f=70+25*np.sin(2*np.pi*0.9*tt); x=np.sin(2*np.pi*np.cumsum(f)/sr)+0.5*np.sign(np.sin(2*np.pi*np.cumsum(f)*2.01/sr))*0.3
+    add(sfx,t,lp(x,6)*np.sin(np.pi*tt/d)**1.5*g)
+def bark(t,g=0.22,pitch=1.0):
+    n=int(0.2*sr); tt=np.arange(n)/sr; f=np.linspace(520,300,n)*pitch
+    x=np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*0.35+np.sin(2*np.pi*np.cumsum(f)/sr)*0.5+lp(rng.standard_normal(n),5)*1.2
+    x=lp(x,7)-lp(x,60); add(sfx,t,x*np.minimum(1,tt/0.008)*np.exp(-tt/0.065)*g*2.2)
+def quack(t,g=0.08):
+    n=int(0.22*sr); tt=np.arange(n)/sr; f=np.linspace(560,440,n); x=np.sign(np.sin(2*np.pi*np.cumsum(f)/sr))*(1+0.5*np.sin(2*np.pi*38*tt))
+    x=lp(x,4)-lp(x,40); add(sfx,t,x*np.sin(np.pi*tt/0.22)**0.7*g)
+def snowstep(t,g=0.07):
+    n=int(0.09*sr); x=rng.standard_normal(n); x=lp(x,3)-lp(x,25); add(sfx,t,x*env(n,0.004,0.03)*g*2)
+def icestep(t,g=0.06):
+    n=int(0.05*sr); tt=np.arange(n)/sr; add(sfx,t,(np.sin(2*np.pi*1400*tt)*0.3+lp(rng.standard_normal(n),3))*env(n,0.001,0.012)*g)
+def pawpat(a,b,g=0.05,d=0.11):
+    t=a
+    while t<b: icestep(t,g); t+=d*(0.85+0.3*rng.random())
+def square(t,m_,d,g):
+    n=int(d*sr); tt=np.arange(n)/sr; f=440*2**((m_-69)/12); add(mus,t,lp(np.sign(np.sin(2*np.pi*f*tt)),3)*np.minimum(1,tt/0.005)*np.minimum(1,(d-tt)/0.02)*g)
+def chip(a,b,g=1.0,bpm=150):  # fighting-game chiptune loop (original)
+    beat=60/bpm/2; prog=[[57,60,64],[53,57,60],[55,59,62],[52,56,59]]; t=a; i=0
+    while t<b-0.05:
+        ch=prog[(i//8)%4]; square(t,ch[i%3]+12,beat*0.8,0.05*g)
+        if i%2==0: square(t,ch[0]-12,beat*1.6,0.06*g)
+        if i%4==0: kick(t,0.4*g,100)
+        if i%4==2: n=int(0.03*sr); add(mus,t,rng.standard_normal(n)*env(n,0.001,0.01)*0.1*g)
+        t+=beat; i+=1
+def hit(t,g=0.25):
+    boom(t,g); n=int(0.12*sr); x=rng.standard_normal(n); add(sfx,t,(x-lp(x,3))*env(n,0.001,0.03)*g)
+def drain(a,b,g=0.06):
+    t=a; m_=84
+    while t<b: square(t,m_,0.05,g); t+=0.06; m_-=1
+def chime2(t,g=0.12):
+    for m_,o in [(76,0),(83,0.1)]: add(sfx,t+o,note(m_,0.6,g,0.6))
+def winterglock(a,b,g=1.0,bpm=84):  # sparse cold glockenspiel motif
+    mel=[81,None,76,None,79,None,None,74,76,None,72,None,None,None,74,None]; beat=60/bpm/2; t=a; i=0
+    while t<b-0.05:
+        m_=mel[i%16]
+        if m_: glock(t,m_,0.06*g)
+        t+=beat; i+=1
+def folkw(a,b,g=1.0): warm(a,b,g,100)
+crack0=P('n1.1'); bis=P('h1.0'); go=P('h1.1'); w15=P('n2.0'); w80=P('n2.1'); feel=P('n2.2')
+twist=P('n3.0'); himself=PE('n3.0')-0.9; you=P('n3.1'); BARK=PE('n3.1')+0.12; BIG=PE('n3.1')+0.75; FZ=PE('n3.1')+1.12
+pause=C['m1']['start']-0.15; rwE=C['n4']['start']-0.05; rwS=rwE-1.0
+a1=P('m1.1'); b1=P('m1.2'); c1=P('m1.3'); bk=P('m1.4'); rw=P('m1.5')
+stay=P('n4.0'); call=P('n4.1'); hb=P('h2.0'); tr=P('h2.2'); trE=PE('h2.2')
+m20=P('m2.0'); m21=P('m2.1'); m21e=PE('m2.1'); PU=m20-0.25
+tip=C['m3']['start']; end=C['m4']['start']-0.2
+# ---------------- MUSIC
+wind(0.0,FZ,0.05)
+pulse(0.0,bis-0.1,84,92,0.22,40); winterglock(0.05,bis-0.2,1.0)
+pulse(bis+0.05,twist-0.05,104,136,0.3,40)
+for i in range(int((twist-go)/0.47)): pluck(go+0.3+i*0.47,[52,55,57,59,57,55][i%6],0.1,0.25)
+sneaky(twist+0.05,you-0.15,1.2,150)
+lowdrone(you-0.1,FZ-0.05,0.08,41); heartbeat(you,FZ-0.1,0.13)
+sting(FZ-0.03,0.55)
+keys(pause+0.25,rwS,1.3)
+folkw(rwE+0.05,PU-0.1,1.25)
+for ts in np.arange(rwE+0.3,PU-0.3,60/100*4): glock(ts,[79,76,74,72][int((ts-rwE)/2.4)%4],0.05)
+chip(PU+0.35,m21+0.05,1.0,150)
+fanfare(m21e,0.08); wah(m21e+0.75,0.05)
+pad(tip,end,[57,60,64,67],0.13); keys(tip+0.1,end,0.5); pad(end+0.2,D,[60,64,67,72],0.08)
+for m_,a_ in [(72,0),(76,0.08),(79,0.16),(84,0.24)]: pluck(end+0.4+a_,m_,0.16,1.2)
+# ---------------- SFX bad path
+for b_ in [0.35,0.75,1.2]: bark(b_,0.2)
+quack(0.95,0.07); quack(1.55,0.06)
+icecrack(crack0+0.02,0.16); icecrack(crack0+0.45,0.12)
+groan(crack0+0.2,1.0,0.05)
+swoosh(bis-0.2,0.5,0.06)
+flaps(go,go+1.4,0.05) if False else None
+for k_ in range(6): n=int(0.03*sr); add(sfx,go+0.1+k_*0.08,lp(rng.standard_normal(n),2)*env(n,0.001,0.015)*0.05)
+quack(go+0.05,0.08)
+t=go+0.05
+while t<go+0.75: snowstep(t,0.08); t+=0.217
+while t<feel-0.2: icestep(t,0.07); t+=0.217
+while t<twist-0.2: icestep(t,0.06); t+=0.385
+groan(w80+0.2,1.4,0.07); icecrack(feel+0.25,0.2); icecrack(feel+0.7,0.15); groan(feel+0.3,1.5,0.08)
+pawpat(twist+0.15,himself-0.4,0.05,0.1)
+thud(himself-0.45,0.12); snowstep(himself-0.38,0.1)
+for k_ in range(10): n=int(0.04*sr); add(sfx,himself-0.3+k_*0.07,(lp(rng.standard_normal(n),2))*env(n,0.002,0.02)*0.05)
+slide(twist+0.3,0.6,500,900,0.04)
+icecrack(you+0.3,0.15); groan(you+0.4,1.6,0.09); icecrack(you+1.1,0.17)
+bark(BARK,0.24); bark(BARK+0.38,0.24)
+icecrack(BIG,0.3,True)
+# pause
+whoosh(a1-0.4,0.4,0.05); buzz(a1+2.05,0.06); ding(a1+2.45,0.12)
+whoosh(b1-0.15,0.35,0.05); ding(b1+0.65,0.12); creak(b1+0.8,0.8,0.03); icecrack(b1+1.3,0.1); buzz(b1+1.55,0.06)
+whoosh(c1-0.15,0.35,0.05)
+for k_ in range(3): notifPing(c1+0.25+k_*0.35,0.07)
+pop(c1+0.3,0.1); pop(bk,0.1); buzz(c1+0.9,0.05); buzz(bk+0.4,0.05)
+scratch(rw+0.05,0.06); ding(rw+0.4,0.1)
+tape(rwS,1.0,0.12)
+# right move
+pop(stay+0.1,0.1); ding(stay+0.45,0.07)
+pop(call+0.3,0.12)
+pawpat(call+0.75,trE-0.2,0.05,0.12)
+thud(trE-0.3,0.08); snowstep(trE-0.2,0.08)
+for k_ in range(4): snowstep(call+1.0+k_*0.25,0.06)
+crunch(trE+0.05,trE+0.5,0.12)
+click(trE+0.5,0.25); ding(trE+0.6,0.06)
+bark(trE+0.95,0.16,1.35)
+# punchline
+whoosh(PU,0.3,0.06); hit(PU+0.5,0.22)
+pop(m20+0.9,0.1); pop(m20+1.9,0.1); pop(m20+2.6,0.1)
+pop(m21+0.3,0.12); drain(m21+0.2,m21e-0.05,0.035); hit(m21e-0.05,0.3)
+# tip
+for tt_ in [tip+0.05,P('m3.1'),P('m3.2')]: pop(tt_,0.12)
+
+w=wave.open('voice.wav'); v=np.frombuffer(w.readframes(w.getnframes()),np.int16).astype(float)/32768
+v=np.pad(v,(0,max(0,N-len(v))))[:N]
+e=np.convolve(np.abs(v),np.ones(int(0.15*sr))/(0.15*sr),'same'); duck=1-0.55*np.clip(e/0.05,0,1)
+sduck=1-0.6*np.clip(e/0.05,0,1)
+out=v+mus*0.45*duck+sfx*0.75*sduck
+pk=np.percentile(np.abs(out),99.9); out=out*min(1.0,0.8/pk); out=np.tanh(out*1.1)/np.tanh(1.1)*0.95
+wo=wave.open('mix.wav','wb'); wo.setnchannels(1); wo.setsampwidth(2); wo.setframerate(sr); wo.writeframes((out*32767).astype(np.int16).tobytes()); wo.close()
+print('ok',D)
+if __name__=='__main__':
+    import sys
+    W=int(2*sr)
+    for i in range(0,N,W):
+        r=lambda x: 20*np.log10(np.sqrt((x[i:i+W]**2).mean())+1e-9)
+        print(f'{i/sr:5.1f} voice {r(v):6.1f} mus {r(mus*0.45*duck):6.1f} sfx {r(sfx*0.75*sduck):6.1f}')
