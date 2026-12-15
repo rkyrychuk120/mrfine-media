@@ -1,3 +1,8 @@
+## 📉 OWNER RULES (15 Dec 2026) — views dropped, changes
+5. **Topic filter (strict).** Only ideas where the danger is physical, visible and scary in the FIRST second (ice, fire, electricity, water, traffic, heights, animals, body-horror like contact lenses / taped mouth). NO low-stakes everyday topics (energy drinks before an exam got 168 views vs ~1k average). Best performers so far: contact lenses, mouth tape, car on train tracks, dog on frozen lake.
+6. **Hook in 1 s:** the red question banner + the danger object on screen from frame 1; Mr Fine intro line comes AFTER the danger is shown, max 2 s.
+7. **Weekly long video (Sundays):** in addition to the daily Short, build an 8–9 min 16:9 themed compilation of 9 past episodes with `pipeline/compilation.sh` (no new rendering), make a 1280x720 thumbnail (big 2–3 word red title box + one colourful scene frame), and send the owner mp4 + thumbnail + title + description with chapters + tags for manual upload. Don't reuse an episode in two compilations. Used so far: comp #1 "winter" = ep23, ep10, ep28, ep31, ep26, ep11, ep18, ep27, ep17.
+
 ## ⚠️ OWNER RULES (2 Dec 2026) — check before every render
 1. **Mr Fine intro line is MANDATORY.** The first time Mr Fine appears and pauses the scene, his FIRST spoken line must be exactly: "Hi, my name is Mr Fine... and I just paused you." (Puck voice, mouth moving, ~2 s). NOT just "Pause." Then the fact.
 2. Humans have full hair on the whole head (no bald domes with a thin band).
