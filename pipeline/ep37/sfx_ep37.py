@@ -42,7 +42,7 @@ def wetstep(t,g=0.05): step(t,g); squish(t+0.01,g*0.35)
 # ---- HOOK (bright tune over a wave that grows)
 i_=tune(0.0,n12-0.02,1.05); swellW(0.0,HIT,[[0,0.42],[n11,0.5],[n11e,0.68],[n12e,0.8],[HIT,1.0]],0.10); slide(n12-0.02,0.5,520,180,0.05)
 heartbeat(n12,HIT-0.1,0.25); pop(0.1,0.07); ding(0.35,0.05); pop(n11-0.03,0.1); pop(n12-0.02,0.07)
-cam(HIT-0.03,0.34); crash(HIT+0.02,0.36)
+cam(HIT-0.03,0.34); crash(HIT+0.02,0.27)
 for i in range(7): drips_t=HIT+0.35+i*0.11; tink(drips_t,0.02,1200+i*130)
 tune(h10-0.1,S2,0.8,i0=0); sea(HIT+0.8,S2,0.05); pop(h10e-0.2,0.08); pop(h11,0.08); sparkle(h11+0.25,0.03)
 # ---- SIDE VIEW: tune loses one instrument per photo
